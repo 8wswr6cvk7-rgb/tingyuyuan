@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>听雨园 · 江南园林</title>
+  <link rel="icon" href="data:," />
+  <style>
+    :root {
+      --ink: #1e2020; --paper: rgba(244, 240, 230, 0.86); --paper-solid: #f1ece0; --line: rgba(40, 38, 34, 0.18);
+      --accent: #8c2f22; --muted: #6d6a62;
+      --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
+      --kai: "STKaiti", "KaiTi", "Kaiti SC", "楷体", var(--serif);
+    }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0f10; font-family: var(--serif); color: var(--ink); }
+    #app { position: fixed; inset: 0; }
+    #app canvas { display: block; width: 100%; height: 100%; outline: none; }
+    .ui { position: fixed; z-index: 10; user-select: none; }
+    #title { top: 22px; left: 26px; color: rgba(245, 241, 232, 0.92); text-shadow: 0 1px 8px rgba(0,0,0,.35); pointer-events: none; }
+    #title .t { font-family: var(--kai); font-size: 30px; letter-spacing: 0.3em; }
+    #title .s { font-size: 12px; letter-spacing: 0.35em; opacity: .75; margin-top: 4px; }
+    #bar { left: 0; right: 0; margin: 0 auto; width: max-content; bottom: 22px; display: flex; align-items: center; gap: 6px;
+      background: var(--paper); backdrop-filter: blur(10px) saturate(1.1); -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--line); border-radius: 999px; padding: 6px; box-shadow: 0 6px 30px rgba(0,0,0,.18); max-width: calc(100vw - 32px); flex-wrap: wrap; justify-content: center; }
+    .btn { font-family: var(--serif); font-size: 14px; border: 0; background: transparent; color: var(--ink); padding: 8px 14px; border-radius: 999px; cursor: pointer; letter-spacing: .12em; transition: background .25s, color .25s; white-space: nowrap; }
+    .btn:hover { background: rgba(0,0,0,.06); }
+    .btn.on { background: var(--ink); color: var(--paper-solid); }
+    .seg { display: flex; background: rgba(0,0,0,.05); border-radius: 999px; padding: 2px; }
+    .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+    #clock { min-width: 108px; text-align: center; font-size: 13px; color: var(--muted); letter-spacing: .1em; }
+    #clock b { color: var(--ink); font-weight: 600; font-size: 15px; margin-right: 6px; font-family: var(--kai); }
+    #time { width: 130px; accent-color: var(--accent); }
+    #sVol { width: 64px; margin: 0 10px 0 4px; accent-color: var(--accent); align-self: center; transition: opacity .25s; }   /* r4 sound: master volume */
+    #sVol.off { opacity: .4; }
+    #pois { left: 0; right: 0; margin: 0 auto; width: max-content; bottom: 78px; display: none; gap: 4px; flex-wrap: wrap; justify-content: center;
+      background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 5px; backdrop-filter: blur(8px); max-width: calc(100vw - 32px); }
+    #pois .btn { font-size: 13px; padding: 6px 11px; }
+    #hint { right: 24px; bottom: 26px; font-size: 12px; color: rgba(245,241,232,.82); text-shadow: 0 1px 6px rgba(0,0,0,.5); letter-spacing: .08em; line-height: 1.7; text-align: right; pointer-events: none; }
+    #cross { left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: rgba(255,255,255,.7); display: none; pointer-events: none; }
+    #loading { position: fixed; inset: 0; z-index: 50; background: #e9e5da; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity 1.4s ease; }
+    #loading .t { font-family: var(--kai); font-size: 54px; letter-spacing: .5em; color: #2a2a28; margin-left: .5em; }
+    #loading .s { margin-top: 14px; font-size: 13px; letter-spacing: .4em; color: #7c776c; }
+    /* 11-14: visible progress (bar 3 px, percent, stage, elapsed; sheen animates on the compositor) */
+    #loading .bar { position: relative; width: min(420px, 70vw); height: 3px; border-radius: 2px; background: rgba(60,50,40,.14); margin-top: 40px; overflow: hidden; }
+    #loading .bar i { position: absolute; inset: 0; background: #7a2e22; transform-origin: 0 50%; transform: scaleX(0); }
+    #loading .bar b { position: absolute; top: 0; bottom: 0; width: 30%; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,245,230,.55), rgba(255,255,255,0)); animation: tySheen 1.6s linear infinite; will-change: transform; }
+    @keyframes tySheen { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+    #loading .row { width: min(420px, 70vw); display: flex; justify-content: space-between; align-items: baseline; margin-top: 12px; }
+    #loading .p { font-size: 13px; letter-spacing: .2em; color: #6f6a60; min-height: 1.4em; }
+    #loading .pct { font-size: 15px; letter-spacing: .05em; color: #5a2a20; font-variant-numeric: tabular-nums; }
+    #loading .n { margin-top: 26px; font-size: 12px; letter-spacing: .15em; color: #8b867b; }
+    #loading .e { margin-top: 8px; font-size: 12px; letter-spacing: .15em; color: #a19b8f; font-variant-numeric: tabular-nums; min-height: 1.4em; }
+    #err { left: 16px; top: 90px; max-width: 520px; font: 12px/1.5 monospace; color: #ffd2c8; background: rgba(60,10,6,.78); padding: 8px 10px; border-radius: 6px; display: none; white-space: pre-wrap; }
+    #stats { right: 12px; top: 10px; font: 11px/1.45 monospace; color: #e8e4da; background: rgba(0,0,0,.45); padding: 6px 8px; border-radius: 6px; display: none; white-space: pre; }
+    body.shot .ui, body.shot #loading { display: none !important; }
+    @media (max-width: 1200px) { #hint { bottom: 132px; } }   /* round 3: the bar wraps / widens: hint sits above it and the POI chips */
+    @media (min-width: 1201px) and (max-width: 1560px) { #hint { bottom: 82px; } }   /* r4 sound: the wider bar reaches the hint: lift it above the bar */
+    @media (max-width: 640px) { #title .t { font-size: 22px; } #time { width: 90px; } #sVol { width: 48px; } #hint { display: none; } }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="loading">
+    <div class="t">听雨园</div><div class="s">江南 · 文人园林</div>
+    <div class="bar"><i></i><b></b></div>
+    <div class="row"><span class="p">相地</span><span class="pct">0%</span></div>
+    <div class="n">正在园中现场造景、编译光影 · 首次打开约需两分钟，请稍候</div>
+    <div class="e"></div>
+  </div>
+  <script>
+  // 11-14 (client: "加载部分加一个可见的进度条，不然用户八成以为自己卡住了"): a visible, always-moving progress bar.
+  // Code reports (label, frac) through window.__tyLoad.set (src/core/ui.js loading). The raw fractions are spent very
+  // unevenly over time (modules fill 0-88 % in ~40 % of the wait, the shader wait sits at 95-97 % for a minute), so they
+  // are re-mapped to time shares, and inside a stage the bar creeps on toward the stage's end (it never stands still;
+  // a CSS sheen runs on the compositor even while the main thread is busy). The last load's duration (localStorage)
+  // picks the wording and the creep speed: first open ~2 min, later ~1 min.
+  (function () {
+    var KEY = 'tingyu.load.v1', last = null;
+    try { last = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { last = null; }
+    var MAP = [[0, 0], [0.05, 0.02], [0.88, 0.40], [0.9, 0.47], [0.95, 0.52], [0.97, 0.92], [0.985, 0.95], [1, 1]];
+    var TAU = [6, 30, 4, 3, 30, 3, 4];   // creep time constants (s) per stage, at an ~80 s load
+    var t0 = performance.now(), target = 0, shown = 0, done = false;
+    var scale = last && last.ms > 5000 ? Math.min(2.5, Math.max(0.4, last.ms / 80000)) : 1.6;
+    var root = document.getElementById('loading');
+    var bar = root.querySelector('.bar i'), pct = root.querySelector('.pct'), lab = root.querySelector('.p'), el = root.querySelector('.e'), note = root.querySelector('.n');
+    if (last && last.ms > 5000) note.textContent = '正在园中现场造景、编译光影 · 约需 ' + (last.ms < 90000 ? '一分钟' : Math.round(last.ms / 60000) + ' 分钟') + '，请稍候';
+    function seg(v) { for (var i = 0; i < MAP.length - 1; i++) if (v < MAP[i + 1][1]) return i; return MAP.length - 2; }
+    function map(f) {
+      for (var i = 0; i < MAP.length - 1; i++) {
+        var a = MAP[i], b = MAP[i + 1];
+        if (f <= b[0]) return a[1] + (b[1] - a[1]) * Math.max(0, (f - a[0]) / (b[0] - a[0]));
+      }
+      return 1;
+    }
+    function tick() {
+      if (done) return;
+      var i = seg(target), ceil = MAP[i + 1][1] - 0.004;
+      if (target < ceil) target += (ceil - target) * (1 - Math.exp(-0.1 / (TAU[i] * scale)));
+      shown += (target - shown) * 0.25;
+      bar.style.transform = 'scaleX(' + shown.toFixed(4) + ')';
+      pct.textContent = Math.floor(shown * 100) + '%';
+      var s = Math.round((performance.now() - t0) / 1000);
+      el.textContent = '已用 ' + (s < 60 ? s + ' 秒' : Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒');
+    }
+    var timer = setInterval(tick, 100);
+    window.__tyLoad = {
+      set: function (label, frac) {
+        if (label) lab.textContent = label;
+        if (frac !== undefined && frac !== null) target = Math.max(target, map(frac));
+      },
+      done: function () {
+        done = true; clearInterval(timer);
+        bar.style.transform = 'scaleX(1)'; pct.textContent = '100%';
+        try { localStorage.setItem(KEY, JSON.stringify({ ms: Math.round(performance.now() - t0), at: Date.now() })); } catch (e) { /* storage blocked */ }
+      },
+    };
+  })();
+  </script>
+  <div id="title" class="ui"><div class="t">听雨园</div><div class="s">细雨 · 江南文人园林</div></div>
+  <div id="pois" class="ui"></div>
+  <div id="bar" class="ui">
+    <div class="seg"><button class="btn" id="bDay" title="白昼 (N)">昼</button><button class="btn" id="bNight" title="夜晚 (N)">夜</button></div>
+    <div id="clock"><b>未时</b>14:00</div>
+    <input id="time" type="range" min="0" max="24" step="0.05" value="14" title="时辰" />
+    <div class="sep"></div>
+    <div class="seg"><button class="btn" id="bRain" title="细雨">细雨</button><button class="btn" id="bAfter" title="雨歇">雨歇</button></div>
+    <div class="sep"></div>
+    <div class="seg"><button class="btn on" id="bOrbit" title="环视 (V)">环视</button><button class="btn" id="bWalk" title="漫游 (V)">漫游</button><!-- r4 cinecam --><button class="btn" id="bCine" title="运镜 (C)">运镜</button></div>
+    <!-- r4 video --><div class="sep"></div><div class="seg"><button class="btn" id="bVideo" title="视频：离线渲染运镜成片">视频</button></div>
+    <!-- r4 sound --><div class="sep"></div><div class="seg" id="soundSeg"><button class="btn" id="bSound" title="声音（M）" aria-pressed="false">声音</button><input id="sVol" type="range" min="0" max="1" step="0.01" value="0.8" title="音量" aria-label="音量" /></div>
+    <!-- 11-13 fullscreen --><div class="sep"></div><div class="seg"><button class="btn" id="bFull" title="全屏 (F)">全屏</button></div>
+  </div>
+  <div id="hint" class="ui"></div>
+  <div id="cross" class="ui"></div>
+  <div id="err" class="ui"></div>
+  <div id="stats" class="ui"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

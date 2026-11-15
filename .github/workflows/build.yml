@@ -1,0 +1,98 @@
+# Builds 听雨园 from this commit on a clean GitHub machine, audits it, and (on a v* tag) publishes the release.
+# The released HTML is exactly the file this workflow built: its SHA-256 is printed in the log and in SHA256SUMS.txt,
+# and a signed build-provenance attestation links it to this repository + commit
+# (check with:  gh attestation verify tingyuyuan.html -R <owner>/<repo>).
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write        # create the release on a tag
+  id-token: write        # sign the provenance attestation
+  attestations: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install (exact versions from package-lock.json)
+        run: npm ci --ignore-scripts
+
+      - name: Audit the repository (no binary / media / model / font files)
+        run: npm run audit:repo
+
+      - name: Build the single HTML file
+        run: npm run build
+
+      - name: Audit the HTML (CSP, no external references, no embedded media)
+        run: npm run audit
+
+      - name: Checksum
+        run: |
+          cd dist
+          sha256sum tingyuyuan.html | tee SHA256SUMS.txt
+          ls -l
+
+      - name: Build provenance attestation
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/tingyuyuan.html
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tingyuyuan
+          path: |
+            dist/tingyuyuan.html
+            dist/SHA256SUMS.txt
+            dist/audit.json
+
+      - name: Prepare the web version (GitHub Pages)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir site
+          cp dist/tingyuyuan.html site/index.html
+          cp dist/tingyuyuan.html dist/SHA256SUMS.txt dist/audit.json site/
+          touch site/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: site
+
+      - name: Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/tingyuyuan.html#听雨园 单文件（双击打开）" \
+            "dist/SHA256SUMS.txt" "dist/audit.json" \
+            --title "听雨园 $GITHUB_REF_NAME" --generate-notes
+
+  pages:
+    # the web version = the same file the build job produced and audited (index.html is a byte copy of tingyuyuan.html)
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
