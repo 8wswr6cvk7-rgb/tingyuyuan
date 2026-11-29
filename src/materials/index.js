@@ -88,6 +88,7 @@
 //   * plaster_white cracks: open, tapering, meandering single segments (no closed Voronoi cells), half the darkening.
 import * as THREE from 'three';
 import { Baker } from './baker.js';
+import { fetchJSON, loadKTX2 } from '../core/baked.js';
 import { makePatch, wetTopParams } from './patch.js';
 import { createSkyVis } from './skyvis.js';
 import { computeEdges, jitter, sag, boxUV, chamferBox, jitterInstances, EDGE_PRESETS, GRIME_PRESETS } from './deperf.js';
@@ -207,10 +208,19 @@ export async function createMaterials(ctx) {
   if (ctx.params?.has('matdry')) shared.wetGlobal.value = 0;
   if (ctx.params?.has('matdebug')) shared.debug = parseInt(ctx.params.get('matdebug'), 10) || 1;   // debug view: 1 wet/film/rough, 2 sky visibility   // debug: library wetness off (compare dry / wet)
   // r3 A/B switches: ?nopom=1 ?nodetail=1 ?nosss=1 ?nowear=1 (library entries only)
-  const dbgOff = { pom: !!ctx.params?.has('nopom'), detail: !!ctx.params?.has('nodetail'), sss: !!ctx.params?.has('nosss'), wear: !!ctx.params?.has('nowear') };
-  // round-4 de-perfection A/B: ?nodeperf (edge + grime off, every material incl. upgraded module ones), ?noedge, ?nogrime, ?nolitter
+  const Q = ctx.quality || {};
+  const dbgOff = {
+    pom: !!ctx.params?.has('nopom') || Q.pom === false,
+    detail: !!ctx.params?.has('nodetail') || Q.detail === false,
+    sss: !!ctx.params?.has('nosss') || Q.sss === false,
+    wear: !!ctx.params?.has('nowear') || Q.wear === false,
+  };
   const dpAll = !!ctx.params?.has('nodeperf');
-  Object.assign(dbgOff, { edge: dpAll || !!ctx.params?.has('noedge'), grime: dpAll || !!ctx.params?.has('nogrime'), litter: !!ctx.params?.has('nolitter') });
+  Object.assign(dbgOff, {
+    edge: dpAll || !!ctx.params?.has('noedge') || Q.edge === false,
+    grime: dpAll || !!ctx.params?.has('nogrime') || Q.grime === false,
+    litter: !!ctx.params?.has('nolitter') || Q.grime === false,
+  });
   const dpGrime = (g) => (!g || dbgOff.grime ? null : dbgOff.litter ? { ...(typeof g === 'string' ? { preset: g } : g), litter: 0 } : g);
   const dpEdge = (e) => (!e || dbgOff.edge ? null : e);
   const state = new WeakMap();           // material -> { cfg, foreign }
@@ -222,16 +232,43 @@ export async function createMaterials(ctx) {
   // Shader compilation dominates cost, so every recipe program is linked at startup (KHR_parallel_shader_compile).
   // A material's textures are rendered on its first get/clone/textures call (~2-10 ms each), so entries that no
   // module uses never allocate VRAM. ?matprof bakes everything eagerly and logs per-recipe timings.
-  const baker = new Baker(renderer);
   const entries = Object.keys(CATALOG).filter((n) => RECIPES[n]).map((n) => ({ name: n, seed: seedOf(n), ...RECIPES[n] }));
-  const byName = new Map(entries.map((e) => [e.name, { e, rm: baker.recipeMaterial(e) }]));
-  try { await baker.compileAll([...byName.values()].map((x) => x.rm)); } catch (e) { console.warn('[mats] parallel compile failed, compiling on demand', e); }
-  const T1 = performance.now();
+  const bakedManifest = ctx.params?.get('nobake') === '1' ? null : await fetchJSON('./baked/mats/manifest.json');
+  let baker = null, byName = new Map();
   let bakeMs = 0, gbufTimer = 0;
+  if (bakedManifest) {
+    const tK = performance.now();
+    const list = entries.filter((e) => bakedManifest[e.name]);
+    const CONC = 8;
+    let idx = 0;
+    const worker = async () => {
+      while (idx < list.length) {
+        const e = list[idx++];
+        const bm = bakedManifest[e.name];
+        const rep = e.uv === 'normalized' ? [1, 1] : [1 / e.scale[0], 1 / e.scale[1]];
+        const out = { rts: [] };
+        await Promise.all(Object.entries(bm.maps).map(async ([k, fn]) => {
+          out[k] = await loadKTX2(renderer, './baked/mats/' + fn, { srgb: k === 'map', repeat: rep, anisotropy: 8 });
+          out[k].name = e.name + ':' + k;
+        }));
+        if (out.orm) out.orm.userData.mlibHeight = !bm.auxAlpha;
+        texSets[e.name] = out;
+      }
+    };
+    await Promise.all(Array.from({ length: CONC }, worker));
+    bakeMs = performance.now() - tK;
+    console.log(`[mats] loaded ${list.length} pre-baked KTX2/BC7 material sets in ${Math.round(bakeMs)} ms`);
+  } else {
+    baker = new Baker(renderer);
+    byName = new Map(entries.map((e) => [e.name, { e, rm: baker.recipeMaterial(e) }]));
+    try { await baker.compileAll([...byName.values()].map((x) => x.rm)); } catch (e) { console.warn('[mats] parallel compile failed, compiling on demand', e); }
+  }
+  const T1 = performance.now();
   const px = new Uint8Array(4);
   function ensureBaked(name, prof) {
+    if (texSets[name] || failed.has(name)) return;
     const rec = byName.get(name);
-    if (!rec || texSets[name] || failed.has(name)) return;
+    if (!rec || !baker) return;
     const { e, rm } = rec;
     const prevRT = renderer.getRenderTarget();
     const tb = performance.now();
@@ -261,14 +298,13 @@ export async function createMaterials(ctx) {
   // release every recipe / finalize program that is still alive (they count toward renderer.info.programs;
   // a material requested later simply recompiles its bake program on demand).
   let progsReleased = false;
-  const noSky = !!ctx.params?.has('noskyvis');   // debug: compare without the sky-visibility volume
+  const noSky = !!ctx.params?.has('noskyvis') || Q.skyVis === false;
   ctx.onUpdate?.(() => {
     if (!noSky) sky.tick();
     if (!progsReleased) {
       progsReleased = true;
       for (const { rm } of byName.values()) rm.dispose();
-      baker.finalMat.dispose();
-      baker.dispose();
+      if (baker) { baker.finalMat.dispose(); baker.dispose(); }
     }
   });
 
@@ -352,7 +388,7 @@ export async function createMaterials(ctx) {
       skyVis: true,
       // round 3: micro detail, parallax occlusion (depth = baked height range x e.pom), translucency / SSS, furniture wear
       detail: (!dbgOff.detail && e.detail) || null,
-      pom: e.pom && !e.tri && !dbgOff.pom ? { depth: ((e.fin?.hr?.[1] ?? 0.005) - (e.fin?.hr?.[0] ?? -0.005)) * (e.pom.scale ?? e.pom), ...(typeof e.pom === 'object' ? e.pom : {}) } : null,
+      pom: e.pom && !e.tri && !dbgOff.pom ? { depth: ((e.fin?.hr?.[1] ?? 0.005) - (e.fin?.hr?.[0] ?? -0.005)) * (e.pom.scale ?? e.pom), ...(typeof e.pom === 'object' ? e.pom : {}), ...(Q.pomLayers ? { layers: Q.pomLayers } : {}) } : null,
       sss: (!dbgOff.sss && e.sss) || null,
       wear: (!dbgOff.wear && e.wear) || null,
       aging: e.aging || null,
@@ -462,13 +498,6 @@ export async function createMaterials(ctx) {
   console.log(`[mats] ${entries.length} recipe programs compiled in ${Math.round(T1 - T0)} ms (textures bake lazily on first use${prof ? `; eager bake ${Math.round(T2 - T1)} ms` : ''})${failed.size ? ', FAILED: ' + [...failed].join(',') : ''}`);
   // Debug material board: the engine discovers modules through a build-time glob, so a newly added module file
   // is only picked up after a dev-server restart. Until then the library builds the board itself (guarded).
-  if (ctx.params?.has('matboard')) {
-    try {
-      const M = await import('../modules/matboard.js');
-      const root = new THREE.Group(); root.name = 'matboard'; ctx.scene.add(root);
-      const c2 = Object.create(ctx); c2.mats = lib;
-      await M.build(c2, root);
-    } catch (e) { console.error('[mats] matboard failed', e); }
-  }
+  // matboard stripped in portable edition
   return lib;
 }

@@ -10,6 +10,7 @@
 //  * 峰石 「冠云」 on a granite plinth in a pebble bed; two 花台 rock planters with mossy soil; 石笋 groups; stone table
 //  * shading: rockery/material.js — one shader program for every rock (kind per vertex)
 import { createPool } from './rockery/pool.js';
+import { loadRockeryPack } from '../core/baked.js';
 import { makeRockMaterials, prepareGround, ROCK_FILL, CT_ROCK, CT_ON, groundGridAt, CJ, JN } from './rockery/material.js';
 import { startContactField, CONTACT } from './contact/field.js';
 import { buildRubble, RUBBLE_ON, ringOf } from './contact/rubble.js';
@@ -64,8 +65,7 @@ function startGeneration(layout) {
   promise.catch(() => pool.dispose());
   return promise;
 }
-let EARLY = null;
-try { if (typeof Worker !== 'undefined') EARLY = startGeneration(LAYOUT); } catch (e) { EARLY = null; }
+let EARLY = null; // pre-baked dual rockery packs load in <600ms
 
 /** Lowest drip lips of a mesh: vertices on downward-facing, open (not cave-deep) undersides, spread apart. */
 function dripLips(p, matrix, n, minSep, THREE) {
@@ -102,7 +102,7 @@ export async function build(ctx, root) {
   const mats = makeRockMaterials(ctx);
   // r7 s3 contact (parity #7, ?ctrockpt): a baked tileable relief set for the PATH TRACER (RT is unchanged): the photo-mode
   // materials use it instead of the library pit normal map (userData.pmRockPT; carrier = photomode/materials.js, r7_s3_parity)
-  if (ROCKPT_ON) {
+  if (false && ROCKPT_ON) {
     try {
       const rr = bakeRockRelief(ctx.renderer);
       if (rr) { for (const m of [mats.taihu, mats.feature]) m.userData.pmRockPT = { noLibNormal: true, relief: rr }; mats.yellow.userData.pmRockPT = { noLibNormal: true, relief: null }; }
@@ -115,7 +115,15 @@ export async function build(ctx, root) {
 
   // ------------------------------------------------------------------ generated meshes (workers, started at import)
   let G = null;
-  if (EARLY) { try { G = await EARLY; } catch (e) { console.warn('[rockery] early generation failed, retrying', e); } EARLY = null; }
+  const tBaked = performance.now();
+  const packId = ctx.quality?.rockPack || 'lo';
+  const bakedRes = ctx.params?.get('nobake') === '1' ? null : await loadRockeryPack(packId);
+  if (bakedRes) {
+    const genMs = Math.round(performance.now() - tBaked);
+    G = { res: bakedRes, compounds: planCompounds(layout), workers: 0, firstMs: genMs, genMs };
+    console.log(`[rockery] loaded pre-baked ${packId} pack (${Object.keys(bakedRes).length} meshes) in ${genMs} ms`);
+  }
+  if (!G && EARLY) { try { G = await EARLY; } catch (e) { console.warn('[rockery] early generation failed, retrying', e); } EARLY = null; }
   if (!G) G = await startGeneration(layout);
   mark();
   const { res, compounds } = G;
@@ -311,7 +319,7 @@ export async function build(ctx, root) {
       let nh = 0, nl = 0, sig = 0;
       for (let k = 0; k < S.n; k++) {
         const d = Math.hypot(S.cen[k * 3] - camP.x, S.cen[k * 3 + 1] - camP.y, S.cen[k * 3 + 2] - camP.z) - S.rad[k];
-        if (S.near[k] && d > LOD_NEAR + LOD_HYST) S.near[k] = 0; else if (!S.near[k] && d < LOD_NEAR - LOD_HYST) S.near[k] = 1;
+        const ln = ctx.quality?.rockLodNear ?? LOD_NEAR; if (S.near[k] && d > ln + LOD_HYST) S.near[k] = 0; else if (!S.near[k] && d < ln - LOD_HYST) S.near[k] = 1;
         if (S.near[k]) sig = (Math.imul(sig, 31) + k + 1) | 0;
       }
       if (sig === S.sig) continue;
@@ -329,7 +337,7 @@ export async function build(ctx, root) {
       for (const im of [S.hi, S.lo]) { im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; }
     }
     for (const Mm of lodMasses) {
-      const d = Mm.box.distanceToPoint(camP), lim = Mm.far ?? LOD_NEAR;
+      const d = Mm.box.distanceToPoint(camP), lim = Math.min(Mm.far ?? LOD_NEAR, ctx.quality?.rockLodNear ?? LOD_NEAR);
       if (Mm.near && d > lim + LOD_HYST) Mm.near = false; else if (!Mm.near && d < lim - LOD_HYST) Mm.near = true;
       Mm.hi.visible = Mm.near; Mm.lo.visible = !Mm.near;
     }
@@ -364,7 +372,7 @@ export async function build(ctx, root) {
   }
 
   // r7 s3 contact (M5): rubble at the feet of the stones that stand in soil (?ctrubble) - contact rings from the far-LOD meshes
-  if (RUBBLE_ON || POCKET_ON) {   // p1: ?ctpocket reads the same contact rings (the rubble group stays hidden without ?ctrubble)
+  if (CT_ON && (RUBBLE_ON || POCKET_ON)) {   // p1: ?ctpocket reads the same contact rings (the rubble group stays hidden without ?ctrubble)
     try {
       const items = [], shoreItems = [];
       for (const [id, list] of byId) {
@@ -437,7 +445,7 @@ export async function build(ctx, root) {
   } catch (err) { console.warn('[contact] apron failed', err); stats.apronError = String(err); }
   // r7 s3 contact (M5): the contact field (?ctfield, built on the first frames) and the in-page rock-foot switch (?ctrock)
   ctx.registry.rockMats = mats;
-  startContactField(ctx);
+  if (CT_ON) startContactField(ctx);
   CONTACT.setters.push((o) => {
     if (!CT_ON) return { rock: 'not compiled (page needs ?ctrock)' };
     const u = CT_ROCK.uCtRk.value;

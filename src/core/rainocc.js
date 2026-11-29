@@ -22,7 +22,7 @@ const FS = /* glsl */`
 varying float vY;
 void main() { gl_FragColor = vec4( vY + 100.0, 0.0, 0.0, 1.0 ); } // +100 offset; cleared 0 => open sky`;
 
-export function buildRainOcclusion(ctx, { minX = -32, minZ = -26, sizeX = 64, sizeZ = 52, res = 2048, top = 40 } = {}) {
+export function buildRainOcclusion(ctx, { minX = -32, minZ = -26, sizeX = 64, sizeZ = 52, res = ctx.quality?.rainOccRes ?? 512, top = 40 } = {}) {
   const { renderer, scene } = ctx;
   const rt = new THREE.WebGLRenderTarget(res, Math.round(res * sizeZ / sizeX), {
     type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
@@ -39,7 +39,8 @@ export function buildRainOcclusion(ctx, { minX = -32, minZ = -26, sizeX = 64, si
   const hidden = [];
   scene.traverse((o) => {
     if (!o.visible) return;
-    const skip = o.userData.noRainOcc || o.userData.foliage || o.isPoints || o.isLine || o.isSprite;
+    const n = o.name || '';
+    const skip = o.userData.noRainOcc || o.userData.foliage || o.userData.interior || o.isPoints || o.isLine || o.isSprite || n === 'interior_rooms' || n === 'interior_hall' || n === 'pavilions-tiles' || n.startsWith('paving_') || n.startsWith('hall_tile_') || n.startsWith('walls_town_') || n === 'terrain_near' || n === 'terrain_far';
     if (skip) { o.visible = false; hidden.push(o); }
   });
   const prevBg = scene.background, prevFog = scene.fog, prevOverride = scene.overrideMaterial;

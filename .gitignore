@@ -1,3 +1,9 @@
 node_modules/
 dist/
 film/
+
+# Offline pre-baked binary assets & portable release artifacts
+public/baked/
+public/basis/
+*.zip
+*.exe

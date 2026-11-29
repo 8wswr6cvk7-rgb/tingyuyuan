@@ -101,7 +101,7 @@ export async function create(ctx, api) {
   // ------------------------------------------------------------------ shared uniforms (all patched materials)
   const U = {
     fxShA: { value: new THREE.Vector4(0.026, 18, 239, 0) },
-    fxShB: { value: new THREE.Vector4(84, 68, 1 / 8192, 1 / 8192) },
+    fxShB: { value: new THREE.Vector4(84, 68, 1 / (L.shadow?.mapSize?.x || 8192), 1 / (L.shadow?.mapSize?.y || 8192)) },
     fxShC: { value: new THREE.Vector4(0.0025, 1.0, 16.0, 0) },
     fxAtlas: { value: null },
     fxCsP: { value: new THREE.Vector4(1, 1, 0, 0) },

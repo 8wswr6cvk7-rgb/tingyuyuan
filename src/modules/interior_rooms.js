@@ -236,9 +236,9 @@ export async function build(ctx, root) {
   const col = (x0, z0, x1, z1, h = 0.9) => (myBoxes.push([Math.min(x0, x1), Math.max(x0, x1), Math.min(z0, z1), Math.max(z0, z1)]), ctx.collision.addBox(
     [H.center[0] + Math.min(x0, x1), H.floorY, H.center[1] + Math.min(z0, z1)],
     [H.center[0] + Math.max(x0, x1), H.floorY + Math.max(h, 0.62), H.center[1] + Math.max(z0, z1)]));
-  const B = new Batch('interior_rooms'); B.proxyMaterial = W.proxy;
-  // r3b de-perfection: a continuous mm-scale warp over every part (kit.js makeWarp); ?irnowarp to A/B
-  if (!ctx.params.has('irnowarp')) B.warp = makeWarp(17, +(ctx.params.get('irwarp') || 1.5));
+  const _rd = ctx.quality?.roomDetail || 'full';
+  const B = new Batch('interior_rooms'); B.proxyMaterial = _rd === 'full' ? W.proxy : null;
+  if (!ctx.params.has('irnowarp') && _rd === 'full') B.warp = makeWarp(17, +(ctx.params.get('irwarp') || 1.5));
   const skipList = (ctx.params.get('irskip') || '').split(',');
   const R = { B, W, A, col, softBox, skip: (n) => skipList.includes(n), at: (x, y, z, ry = 0) => B.sub(M(x, y, z, 0, ry, 0)) };
   const Y = ctx.yield ? () => ctx.yield() : () => Promise.resolve();
@@ -256,7 +256,9 @@ export async function build(ctx, root) {
   const ringsW = (y, list) => ({ y: H.floorY + y, list: list.map(([x, z, r, a]) => [H.center[0] + x, H.center[1] + z, r, a]) });
   if (study.rings) for (const [mat, rr] of [[W.hhl, study.rings.desk], [W.zitan, study.rings.kang]]) if (rr) setWear(mat, { rings: ringsW(rr.y, rr.list) });
   const gRooms = new THREE.Group(); gRooms.name = 'rooms'; space.add(gRooms);
+  if (_rd !== 'full') B.proxies = {};
   const meshes = await B.build(gRooms, Y);
+  if (_rd !== 'full') { for (const m of meshes) { ctx.tag(m, { noCastShadow: true, noPointShadow: true, noReflect: true }); } ctx.onUpdate(() => { const p = ctx.camera.position; const dx = p.x - H.center[0], dz = p.z - H.center[1]; space.visible = (dx * dx + dz * dz) < 256; }); }
   const hide = ctx.params.get('irhide');   // debug: comma list of material-name substrings to hide
   if (hide) for (const m of meshes) if (hide.split(',').some((h) => m.name.includes(h))) m.visible = false;
 

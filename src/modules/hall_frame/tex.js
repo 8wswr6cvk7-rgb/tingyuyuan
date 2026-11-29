@@ -35,7 +35,7 @@ function toTex(c, srgb, aniso) {
 }
 /** height field (Float32 w*h, wrap) -> normal map canvas. strength: height units per pixel scale */
 function normalCanvas(hf, w, h, strength) {
-  const c = canvas(w, h), ctx = c.getContext('2d'), img = ctx.createImageData(w, h), d = img.data;
+  const c = canvas(w, h), ctx = c.getContext('2d', { willReadFrequently: true }), img = ctx.createImageData(w, h), d = img.data;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const xl = (x - 1 + w) % w, xr = (x + 1) % w, yu = (y - 1 + h) % h, yd = (y + 1) % h;
     const dx = (hf[y * w + xr] - hf[y * w + xl]) * 0.5 * strength;
@@ -69,13 +69,13 @@ function ormTex(rough, hf, w, h, aniso, opts = {}) {
   return t;
 }
 function grayCanvas(vals, w, h) {
-  const c = canvas(w, h), ctx = c.getContext('2d'), img = ctx.createImageData(w, h), d = img.data;
+  const c = canvas(w, h), ctx = c.getContext('2d', { willReadFrequently: true }), img = ctx.createImageData(w, h), d = img.data;
   for (let i = 0; i < w * h; i++) { const v = Math.max(0, Math.min(255, vals[i] * 255)); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
   ctx.putImageData(img, 0, 0);
   return c;
 }
 function rgbCanvas(rgb, w, h) {
-  const c = canvas(w, h), ctx = c.getContext('2d'), img = ctx.createImageData(w, h), d = img.data;
+  const c = canvas(w, h), ctx = c.getContext('2d', { willReadFrequently: true }), img = ctx.createImageData(w, h), d = img.data;
   for (let i = 0; i < w * h; i++) {
     d[i * 4] = Math.max(0, Math.min(255, rgb[i * 3] * 255)); d[i * 4 + 1] = Math.max(0, Math.min(255, rgb[i * 3 + 1] * 255));
     d[i * 4 + 2] = Math.max(0, Math.min(255, rgb[i * 3 + 2] * 255)); d[i * 4 + 3] = 255;
@@ -348,7 +348,7 @@ function brushMask(ch, font, px, R, o = {}) {
 export function plaqueTextures(text, aniso = 8, seed = 5, opts = {}) {
   const W = 1024, Hh = 440;
   const R = rng(seed * 7919 + 17);
-  const main = canvas(W, Hh), g = main.getContext('2d');
+  const main = canvas(W, Hh), g = main.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#000'; g.fillRect(0, 0, W, Hh);
   g.strokeStyle = '#fff'; g.lineWidth = 10; g.strokeRect(26, 26, W - 52, Hh - 52);
   g.lineWidth = 4; g.strokeRect(44, 44, W - 88, Hh - 88);
@@ -362,7 +362,7 @@ export function plaqueTextures(text, aniso = 8, seed = 5, opts = {}) {
     g.drawImage(gl.c, cx - gl.S / 2, cy - gl.S / 2);
   });
   // incised inscriptions (款) and seal on a second mask: 1 = cut into the face
-  const cut = canvas(W, Hh), q = cut.getContext('2d');
+  const cut = canvas(W, Hh), q = cut.getContext('2d', { willReadFrequently: true });
   q.fillStyle = '#000'; q.fillRect(0, 0, W, Hh);
   const column = (txt, cx, yTop, px) => {
     let y = yTop;
@@ -372,7 +372,7 @@ export function plaqueTextures(text, aniso = 8, seed = 5, opts = {}) {
   if (opts.shang) column(opts.shang, W - 100, 78, 46);
   let yEnd = 78;
   if (opts.xia) yEnd = column(opts.xia, 100, 92, 44);
-  const seal = canvas(W, Hh), sg = seal.getContext('2d');   // raised square seal with recessed (白文) characters
+  const seal = canvas(W, Hh), sg = seal.getContext('2d', { willReadFrequently: true });   // raised square seal with recessed (白文) characters
   sg.fillStyle = '#000'; sg.fillRect(0, 0, W, Hh);
   if (opts.seal) {
     const s = 58, sx = 100 - s / 2, sy = Math.min(Hh - 70 - s, yEnd + 8);
@@ -387,10 +387,10 @@ export function plaqueTextures(text, aniso = 8, seed = 5, opts = {}) {
     });
   }
   const sharp = g.getImageData(0, 0, W, Hh).data, cutD = q.getImageData(0, 0, W, Hh).data, sealD = sg.getImageData(0, 0, W, Hh).data;
-  const c2 = canvas(W, Hh), g2 = c2.getContext('2d');
+  const c2 = canvas(W, Hh), g2 = c2.getContext('2d', { willReadFrequently: true });
   g2.filter = 'blur(3px)'; g2.drawImage(main, 0, 0);
   const soft = g2.getImageData(0, 0, W, Hh).data;
-  const c3 = canvas(W, Hh), g3 = c3.getContext('2d');
+  const c3 = canvas(W, Hh), g3 = c3.getContext('2d', { willReadFrequently: true });
   g3.filter = 'blur(1.2px)'; g3.drawImage(cut, 0, 0);
   const softC = g3.getImageData(0, 0, W, Hh).data;
   const n1 = fbmT(seed + 101, 8, 4), n2 = fbmT(seed + 103, 64, 2);

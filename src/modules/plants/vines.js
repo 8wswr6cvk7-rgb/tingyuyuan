@@ -464,7 +464,7 @@ export async function buildVines(ctx, root, S) {
   // wisteria + creeping fig (same merged mesh); r6: the wisteria's modelled leaflets go to a sheet-normal twin of the
   // material (same program, same name 'vines': bent 0 so leaflets seen from below are lit as real two-sided sheets)
   const wg = ivy;
-  if (ctx.params?.get?.('plcards') !== '1') {
+  if (ctx.params?.has?.('plcards') ? ctx.params.get('plcards') !== '1' : (ctx.quality?.trueLeaves ?? true)) {
     const matT = plantMaterial(ctx, {
       name: 'vines', map: A.map, normalMap: A.normalMap, normalScale: 0.4, roughness: 0.58, specular: 0.45, wet: 0.7,
       bent: 0, under: [1.06, 1.1, 0.98], transl: 0.38, translTint: [1.0, 1.05, 0.75], clearcoat: 0.26, ccRough: 0.3, ccNormalScale: 0.6, alphaTest: 0.42,

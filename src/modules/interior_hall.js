@@ -362,6 +362,7 @@ export async function build(ctx, root) {
   if (ctx.params.get('ihprof') || ctx.params.get('ihgaps')) console.log('[interior_hall] task gaps ' + gaps.sort((x, y) => y[0] - x[0]).slice(0, 10).map((g) => g[0] + ':' + g[1]).join(' '));
   // ================================================================ tags, collision
   ctx.markInterior(hall);
+  if (ctx.quality?.trueLeaves === false) { hall.traverse((o) => { if (o.isMesh) ctx.tag(o, { noCastShadow: true, noReflect: true }); }); }
   for (const bx of boxes) ctx.collision.addBox(bx.min, bx.max);
 
   // ================================================================ animation

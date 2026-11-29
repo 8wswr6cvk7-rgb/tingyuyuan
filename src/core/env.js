@@ -285,9 +285,10 @@ export class Env {
     const scene = this.ctx.scene;
     const L = new THREE.DirectionalLight(0xffffff, 2);
     L.castShadow = true;
-    L.shadow.mapSize.set(8192, 8192);
+    const smSize = this.ctx.quality?.shadowSize ?? 2048;
+    L.shadow.mapSize.set(smSize, smSize);
     const c = L.shadow.camera; c.left = -42; c.right = 42; c.top = 34; c.bottom = -34; c.near = 1; c.far = 240;
-    L.shadow.bias = -0.0003; L.shadow.normalBias = 0.03; L.shadow.radius = 6;
+    L.shadow.bias = -0.0003; L.shadow.normalBias = 0.03; L.shadow.radius = this.ctx.quality?.shadowRadius ?? 3;
     L.shadow.intensity = 0.6;
     L.shadow.autoUpdate = false;           // refreshed by policy in update() (light moves / foliage sway)
     L.shadow.needsUpdate = true;
@@ -426,8 +427,9 @@ export class Env {
     if (useSun) L.color.setRGB(1.0, lerp(0.95, 0.66, this.dusk), lerp(0.9, 0.48, this.dusk));
     else L.color.setRGB(0.50, 0.62, 1.0);
     L.shadow.intensity = useSun ? lerp(0.45, 0.68, smoothstep(5, 30, elevDeg)) : 0.45;
-    // shadow refresh policy: when the light moved, else every 2nd frame (leaf sway)
-    if (force || this._lastLightDir.distanceToSquared(this.lightDir) > 1e-7 || this._frame % 2 === 0) {
+    // tiered shadow refresh policy: only re-render when sun/moon moved (or low-cadence on high/ultra)
+    const rf = this.ctx.quality?.shadowRefreshEvery ?? 0;
+    if (force || this._lastLightDir.distanceToSquared(this.lightDir) > 1e-6 || (rf > 0 && this._frame % rf === 0)) {
       L.shadow.needsUpdate = true; this._lastLightDir.copy(this.lightDir);
     }
 

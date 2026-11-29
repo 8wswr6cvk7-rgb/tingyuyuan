@@ -13,6 +13,7 @@ import { buildDetails, nailGeo } from './hall_frame/details.js';
 import { panGeo, coverGeo, flatGeo, dishuiGeo, huabianGeo, layRoofTiles, layRidge, layCoping, leafGeo, scatterLeaves } from './hall_frame/tiles.js';
 import { hfMaterial, hfInstanced, KIND, chestnutLacquer } from './hall_frame/hfmat.js';
 import { wangzhuanTextures, zhuanxiTextures, clayTextures, ironTextures, plaqueTextures } from './hall_frame/tex.js';
+import { loadGeoPack } from '../core/baked.js';
 
 export const meta = { name: 'hall_frame', label: '大木构架', order: 30 };
 
@@ -29,6 +30,81 @@ export async function build(ctx, root) {
   // back between the heavy steps (each step is 60-600 ms of geometry / canvas work)
   const yieldNow = async () => { if (ctx.yield) await ctx.yield(); };
   // r6: the frame alone was a 250-330 ms synchronous stretch (syncMs 253): it now runs as 8 steps with yields between
+  const hfGeo = ctx.params?.get('nobake') === '1' ? null : await loadGeoPack('./baked/geo/hall_frame.bin.gz');
+  if (hfGeo) {
+    const tH0 = performance.now();
+    const aniso = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy?.() || 4);
+    const rep = (t, u, v = u) => { for (const k of ['map', 'normalMap', 'roughnessMap']) t[k].repeat.set(1 / u, 1 / v); return t; };
+    const tWz = wangzhuanTextures(aniso); rep(tWz, tWz.repeatU, tWz.repeatV);
+    const tZx = zhuanxiTextures(aniso); rep(tZx, tZx.repeat);
+    const tClay = clayTextures(aniso); rep(tClay, tClay.repeat);
+    const tIr = ironTextures(aniso); rep(tIr, tIr.repeat);
+    const M = {};
+    M.wood = mats.clone('wood_frame', { vertexColors: true, roughness: 1.3 });
+    M.raf = mats.clone('wood_frame', { vertexColors: true, roughness: 1.35, color: new THREE.Color(0.8, 0.76, 0.72) });
+    M.woodInt = mats.clone('wood_frame', { vertexColors: true, envMapIntensity: 0.62, roughness: 1.12 });
+    M.rafInt = mats.clone('wood_frame', { vertexColors: true, envMapIntensity: 0.7, roughness: 1.2, color: new THREE.Color(0.8, 0.76, 0.72) });
+    M.panel = mats.clone('wood_frame', { vertexColors: true, color: new THREE.Color(0.86, 0.82, 0.78) });
+    chestnutLacquer(M.wood, M.raf, M.woodInt, M.rafInt, M.panel);
+    M.lime = mats.clone('plaster_white', { color: new THREE.Color(0xa6a6a2), vertexColors: true });
+    M.plExt = mats.clone('plaster_white', { vertexColors: true, userData: { groundY: -2, streakTop: H.floorY + 3.4 } });
+    M.plGable = mats.clone('plaster_white', { vertexColors: true, userData: { groundY: H.floorY + 0.45, streakTop: H.floorY + S.hoodY(0) } });
+    M.plRear = mats.clone('plaster_white', { vertexColors: true, userData: { groundY: H.floorY + 0.45, streakTop: 0, algaeHeight: 0.15 } });
+    M.plInt = mats.clone('plaster_interior', { vertexColors: true, color: new THREE.Color(0.66, 0.645, 0.62), normalScale: [1.5, 1.5] });
+    M.gran = mats.clone('stone_granite', { vertexColors: true, color: new THREE.Color(0.64, 0.63, 0.61), userData: { groundY: H.floorY - 0.3 } });
+    M.brickL = mats.clone('brick_grey', { vertexColors: true, userData: { groundY: H.floorY } });
+    M.granInt = mats.clone('stone_granite', { vertexColors: true, color: new THREE.Color(0.58, 0.57, 0.555), envMapIntensity: 0.8, userData: { groundY: -20 } });
+    M.tile = hfMaterial(ctx, 'hall_tile', tClay, { normalScale: new THREE.Vector2(0.8, 0.8) }, {}, { detail: { preset: 'tile', scale: 0.5 }, pom: { depth: 0.002 } });
+    M.wz = hfMaterial(ctx, 'hall_wangzhuan', tWz, { normalScale: new THREE.Vector2(0.7, 0.7) }, {}, { detail: { preset: 'brick', scale: 0.6 }, pom: { depth: 0.0012 } });
+    M.wz.userData.avgRoughness = 0.8;
+    M.zx = hfMaterial(ctx, 'hall_zhuanxi', tZx, { normalScale: new THREE.Vector2(0.7, 0.7) }, {}, { detail: { preset: 'brick', scale: 0.6 }, pom: { depth: 0.0015 } });
+    M.iron = hfMaterial(ctx, 'hall_iron', tIr, { metalness: 0.55 }, {}, { detail: 'metal', pom: { depth: 0.0008, fade: 3 } });
+    const libFor = (rawKey) => {
+      if (rawKey === 'wood_int') return M.woodInt;
+      if (rawKey === 'raf_int') return M.rafInt;
+      if (rawKey === 'stone_int') return M.granInt;
+      if (rawKey === 'pl_int') return M.plInt;
+      if (rawKey.startsWith('brick')) return M.brickL;
+      const k = rawKey.split('_')[0];
+      return { wood: M.wood, raf: M.raf, panel: M.panel, lime: M.lime, pl: M.plExt, plg: M.plGable, plr: M.plRear, stone: M.gran }[k] || M.wood;
+    };
+    const famMatFor = (matKey) => {
+      if (matKey === 'tile') return M.tile;
+      if (matKey === 'iron' || matKey.startsWith('iron')) return M.iron;
+      if (matKey.startsWith('wz')) return M.wz;
+      if (matKey.startsWith('zx')) return M.zx;
+      return M.tile;
+    };
+    const group = new THREE.Group(); group.name = 'hall_frame_local';
+    group.position.set(H.center[0], H.floorY, H.center[1]);
+    root.add(group);
+    for (const item of (hfGeo.meta.merged || [])) {
+      const g = hfGeo.geos[item.name]; if (!g) continue;
+      const m = new THREE.Mesh(g, libFor(item.rawKey)); m.name = item.name; group.add(m);
+      if (item.interior) ctx.markInterior(m);
+      if (item.noCastShadow) ctx.tag(m, { noCastShadow: true });
+    }
+    for (const item of (hfGeo.meta.instanced || [])) {
+      const g = hfGeo.geos[item.key]; if (!g) continue;
+      const aTile = hfGeo.blobs[item.key + '_tile'];
+      if (aTile) g.setAttribute('aTile', new THREE.InstancedBufferAttribute(aTile, 4));
+      const im = new THREE.InstancedMesh(g, famMatFor(item.matKey), item.count);
+      const matsArr = hfGeo.blobs[item.key + '_mat'];
+      if (matsArr) { im.instanceMatrix.array.set(matsArr); im.instanceMatrix.needsUpdate = true; }
+      const colArr = hfGeo.blobs[item.key + '_col'];
+      if (colArr) { im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(colArr), 3); }
+      im.name = item.name; group.add(im);
+      if (item.interior) ctx.markInterior(im);
+      if (item.noCastShadow || (ctx.quality?.trueLeaves === false && item.name.startsWith('hall_tile_'))) ctx.tag(im, { noCastShadow: true, ...(ctx.quality?.trueLeaves === false && item.name.startsWith('hall_tile_') ? { noReflect: true } : {}) });
+      if (item.noPointShadow) ctx.tag(im, { noPointShadow: true });
+    }
+    for (const e of (hfGeo.meta.eaves || [])) ctx.addEaveLine(e.pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])), e.opts);
+    for (const c of (hfGeo.meta.cylinders || [])) ctx.collision.addCylinder(c[0], c[1], c[2], c[3], c[4]);
+    for (const b of (hfGeo.meta.boxes || [])) ctx.collision.addBox(b[0], b[1]);
+    ctx.registry.hallFrame = { spec: S, stats: {}, eaveTips: hfGeo.meta.eaveTips || { front: 0, rear: 0 }, columns: hfGeo.meta.columns || [] };
+    console.log(`[hall_frame] loaded pre-baked static geo (${(hfGeo.meta.merged||[]).length} merged + ${(hfGeo.meta.instanced||[]).length} inst) in ${Math.round(performance.now() - tH0)} ms`);
+    return;
+  }
   const frameIt = buildFrameSteps(ctx, S, B, r);
   let frameSt;
   while (!(frameSt = frameIt.next()).done) await yieldNow();

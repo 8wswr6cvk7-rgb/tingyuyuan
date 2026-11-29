@@ -38,10 +38,10 @@
 //  goal (RTX 5090). Respect fog (core/fog.js), interior tags, and the env uniforms in ctx.env.uniforms.
 import * as THREE from 'three';
 
-export const ALL_FX = ['gi', 'volumetric', 'ssr', 'temporal', 'camera', 'contact', 'photomode'];
-export const DEFAULT_FX = ALL_FX;  // integrated 2026-10-12 after the fix round + re-review (verified as fx=all, this order); ?fx=none for the plain pipeline
+export const ALL_FX = ['gi', 'volumetric', 'ssr', 'temporal', 'camera', 'contact'];
+export const DEFAULT_FX = ALL_FX;
 
-const FILES = import.meta.glob('./*.js');
+const FILES = import.meta.glob(['./*.js', '!./photomode.js']);
 
 export function chainPatch(material, key, fn) {
   material.userData._fxKeys = material.userData._fxKeys || new Set();

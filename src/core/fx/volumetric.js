@@ -74,8 +74,8 @@ class VolumetricPass extends Pass {
     this.ctx = ctx; this.api = api;
     this.needsSwap = true;
     const P = ctx.params;
-    this.steps = P.has('volsteps') ? parseInt(P.get('volsteps'), 10) : 64;
-    this.lampSteps = P.has('vollamp') ? parseInt(P.get('vollamp'), 10) : 16;
+    this.steps = P.has('volsteps') ? parseInt(P.get('volsteps'), 10) : (ctx.quality?.volSteps ?? 64);
+    this.lampSteps = P.has('vollamp') ? parseInt(P.get('vollamp'), 10) : (ctx.quality?.volLampSteps ?? 16);
     this.debug = P.has('voldebug') ? parseFloat(P.get('voldebug')) || 1 : 0;
     this.w = 2; this.h = 2; this.hw = 1; this.hh = 1;
     this.frame = 0; this.cur = 0; this.histValid = false; this.stillN = 0;

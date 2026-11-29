@@ -66,7 +66,7 @@ export function normalFromHeight(src, strength = 2, opts = {}) {
   const w = src.width, h = src.height;
   const d = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
   const H = new Float32Array(w * h); for (let i = 0; i < w * h; i++) H[i] = d[i * 4] * (1 / 255);
-  const c = canvas(w, h), g = c.getContext('2d'), img = g.createImageData(w, h), o = img.data;
+  const c = canvas(w, h), g = c.getContext('2d', { willReadFrequently: true }), img = g.createImageData(w, h), o = img.data;
   const wrap = !!opts.wrap;
   const xl = new Int32Array(w), xr = new Int32Array(w);
   for (let x = 0; x < w; x++) { xl[x] = wrap ? (x - 1 + w) % w : Math.max(0, x - 1); xr[x] = wrap ? (x + 1) % w : Math.min(w - 1, x + 1); }
@@ -210,7 +210,7 @@ export function brushGlyph(ch, font, px, R, o = {}) {
   g.putImageData(out, 0, 0);
   const bleed = o.bleed ?? 0.22;
   if (bleed > 0) {
-    const h = canvas(S, S), hg = h.getContext('2d');
+    const h = canvas(S, S), hg = h.getContext('2d', { willReadFrequently: true });
     hg.filter = `blur(${Math.max(1, px * 0.014).toFixed(2)}px)`; hg.globalAlpha = bleed; hg.drawImage(c, 0, 0);
     hg.filter = 'none'; hg.globalAlpha = 1; hg.drawImage(c, 0, 0);
     _pt('bg.bleed', t0);
@@ -236,7 +236,7 @@ function writeColumn(g, R, text, cx, y0, fs, step, font, o = {}) {
 // ------------------------------------------------------------------ seals 印章
 function seal(g, R, x, y, size, chars, style = 'baiwen', alpha = 0.88, mode = 'multiply') {
   const s = size;
-  const c = canvas(Math.ceil(s) + 4, Math.ceil(s) + 4), q = c.getContext('2d');
+  const c = canvas(Math.ceil(s) + 4, Math.ceil(s) + 4), q = c.getContext('2d', { willReadFrequently: true });
   q.translate(2, 2);
   const red = [176, 36, 30];
   if (style === 'baiwen') { q.fillStyle = rgba(...red, 1); q.fillRect(0, 0, s, s); q.globalCompositeOperation = 'destination-out'; }
@@ -263,7 +263,7 @@ function seal(g, R, x, y, size, chars, style = 'baiwen', alpha = 0.88, mode = 'm
 // ------------------------------------------------------------------ silk / paper grounds
 // low-res noise canvas (smooth when scaled up) — values around mid-grey for soft-light blending
 function noiseCanvas(R, vn, cw, ch, freq, oct = 4, contrast = 1) {
-  const c = canvas(cw, ch), g = c.getContext('2d'), img = g.createImageData(cw, ch), d = img.data;
+  const c = canvas(cw, ch), g = c.getContext('2d', { willReadFrequently: true }), img = g.createImageData(cw, ch), d = img.data;
   const ox = R() * 100, oy = R() * 100;
   for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) {
     const v = clamp(128 + (vn.fbm(i * freq + ox, j * freq + oy, oct) - 0.5) * 255 * contrast, 0, 255);
@@ -274,7 +274,7 @@ function noiseCanvas(R, vn, cw, ch, freq, oct = 4, contrast = 1) {
 let _grain = null;
 function grainPattern(g, R) {
   if (!_grain) {
-    const S = 128; _grain = canvas(S, S); const q = _grain.getContext('2d'), img = q.createImageData(S, S), d = img.data;
+    const S = 128; _grain = canvas(S, S); const q = _grain.getContext('2d', { willReadFrequently: true }), img = q.createImageData(S, S), d = img.data;
     for (let i = 0; i < S * S; i++) { const v = R() < 0.5 ? 255 : 0; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = Math.floor(R() * 22); }
     q.putImageData(img, 0, 0);
   }
@@ -555,7 +555,7 @@ function pavilion(g, R, x, y, s) {
 /** Paints the ink landscape into g (canvas 2d) within w x h. Returns nothing. */
 function paintLandscape(base, R, w, h) {
   const vn = makeVN(R);
-  const L = canvas(w, h), g = L.getContext('2d');
+  const L = canvas(w, h), g = L.getContext('2d', { willReadFrequently: true });
   g.lineCap = 'round'; g.lineJoin = 'round';
   const X = (u) => u * w, Y = (v) => v * h;
   // ---------- far peaks (pale, bluish)
@@ -632,7 +632,7 @@ function paintLandscape(base, R, w, h) {
   massif(g, R, br, Y(1.02), { a0: 0.45, mid: 0.5, cun: 160, cunA: 0.3, cunLen: 10, cunW: 3.5, axe: true, lineW: 2.6, lineA: 0.85, dots: 20, band: 10 });
 
   // composite ink layer over silk with multiply
-  const b = base.getContext('2d');
+  const b = base.getContext('2d', { willReadFrequently: true });
   b.save(); b.globalCompositeOperation = 'multiply'; b.drawImage(L, 0, 0); b.restore();
   void vn;
   return { X, Y };
@@ -649,7 +649,7 @@ export async function makeScroll(R, Y = null) {
   const Wm = 0.90, Hm = 1.92, W = Math.round(Wm * PPM), H = Math.round(Hm * PPM);
   const lay = { tian: 0.42, geTop: 0.07, paint: 1.18, geBot: 0.05, di: 0.20, bian: 0.07 };
   const px = (m) => Math.round(m * PPM);
-  const c = canvas(W, H), g = c.getContext('2d');
+  const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true });
   const vn = makeVN(R);
   // mounting: 天头/地头 pale blue-grey silk with cloud damask
   const blue = [178, 188, 184], cream = [214, 202, 174];
@@ -669,7 +669,7 @@ export async function makeScroll(R, Y = null) {
   await y('scroll:mount');
   // painting core (silk)
   const pX = px(lay.bian), pW = W - 2 * px(lay.bian), pH = px(lay.paint);
-  const pc = canvas(pW, pH), pg = pc.getContext('2d');
+  const pc = canvas(pW, pH), pg = pc.getContext('2d', { willReadFrequently: true });
   silkGround(pg, R, vn, 0, 0, pW, pH, [200, 178, 136], { scale: 0.003, weave: 0.035, edge: 0.16, contrast: 0.7, threads: 0.6 });
   await y('scroll:silk');
   paintLandscape(pc, R, pW, pH);
@@ -767,7 +767,7 @@ export async function makeCouplet(R, text, side, small, Y = null) {
   const px = (m) => Math.round(m * PPM);
   const lay = { tian: 0.22, core: 1.40, di: 0.12, bian: 0.035 };
   const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true });   // r5: CPU canvases: the relief reads the image back (a GPU readback stalled ~0.4 s on a busy cold load)
-  const mr = canvas(W >> 1, H >> 1), m = mr.getContext('2d');
+  const mr = canvas(W >> 1, H >> 1), m = mr.getContext('2d', { willReadFrequently: true });
   m.fillStyle = 'rgb(255,225,0)'; m.fillRect(0, 0, mr.width, mr.height);
   const vn = makeVN(R);
   silkGround(g, R, vn, 0, 0, W, H, [178, 188, 184], { scale: 0.003, weave: 0.035, edge: 0.03, contrast: 0.28 });
@@ -825,8 +825,8 @@ export async function makeCouplet(R, text, side, small, Y = null) {
 /** Black-lacquer board with gilt incised characters. Board 1.70 x 0.60 m. Reads right-to-left. */
 export function makePlaque(R, chars = '聽雨堂') {
   const W = 2048, H = Math.round(2048 * 0.60 / 1.70), PPM = W / 1.70;
-  const c = canvas(W, H), g = c.getContext('2d');
-  const mr = canvas(W >> 1, H >> 1), m = mr.getContext('2d');
+  const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true });
+  const mr = canvas(W >> 1, H >> 1), m = mr.getContext('2d', { willReadFrequently: true });
   const bc = canvas(W >> 1, H >> 1), b = bc.getContext('2d', { willReadFrequently: true });
   const vn = makeVN(R);
   // lacquer ground: near-black with warm undertone, worn edges showing brown under-layers
@@ -852,7 +852,7 @@ export function makePlaque(R, chars = '聽雨堂') {
   // main characters (right-to-left), 隸書 written by brush then carved: the carver follows the brush edge, so the
   // mask keeps the pressure swell and wandering contour but no dry-brush or bleed.
   const fs = Math.round(H * 0.66);
-  const mask = canvas(W, H), mg = mask.getContext('2d');
+  const mask = canvas(W, H), mg = mask.getContext('2d', { willReadFrequently: true });
   const n = chars.length;
   const carveO = { wobble: 0.008, rough: 0.0018, press: 0.016, pressVar: 0.26, dry: 0, bleed: 0, alpha: 1, ink: [255, 255, 255], rot: 0.04, skew: 0.05 };
   for (let i = 0; i < n; i++) {
@@ -865,7 +865,7 @@ export function makePlaque(R, chars = '聽雨堂') {
   writeColumn(mg, R, '丙申仲秋', W * 0.935, H * 0.13, sf, sf * 1.06, FONT_KAI, { ...smallO, mode: 'source-over' });
   const y = writeColumn(mg, R, '松泉題', W * 0.062, H * 0.19, sf, sf * 1.06, FONT_KAI, { ...smallO, mode: 'source-over' });
   // gilt fill: gold leaf with leaf seams and worn patches showing red bole
-  const gold = canvas(W, H), gg = gold.getContext('2d');
+  const gold = canvas(W, H), gg = gold.getContext('2d', { willReadFrequently: true });
   gg.fillStyle = 'rgb(186,140,66)'; gg.fillRect(0, 0, W, H);
   gg.globalCompositeOperation = 'soft-light'; gg.drawImage(noiseCanvas(R, vn, 160, 58, 0.08, 3, 1.2), 0, 0, W, H);
   gg.globalCompositeOperation = 'source-over';
@@ -879,11 +879,11 @@ export function makePlaque(R, chars = '聽雨堂') {
   seal(g, R, W * 0.062 - sf * 0.5, y + sf * 0.3, sf * 1.0, '松泉', 'baiwen', 0.75, 'source-over');
   // metal/rough + bump from mask
   m.save(); m.scale(0.5, 0.5);
-  const mm = canvas(W, H), mmg = mm.getContext('2d');
+  const mm = canvas(W, H), mmg = mm.getContext('2d', { willReadFrequently: true });
   mmg.fillStyle = 'rgb(255,165,255)'; mmg.fillRect(0, 0, W, H);   // gold leaf, softly burnished (broad, not mirror glints) mmg.globalCompositeOperation = 'destination-in'; mmg.drawImage(mask, 0, 0);
   m.drawImage(mm, 0, 0); m.restore();
   b.save(); b.scale(0.5, 0.5); b.filter = 'blur(3px)'; b.globalCompositeOperation = 'multiply';
-  const inv = canvas(W, H), ig = inv.getContext('2d'); ig.fillStyle = '#fff'; ig.fillRect(0, 0, W, H); ig.globalCompositeOperation = 'destination-out'; ig.drawImage(mask, 0, 0);
+  const inv = canvas(W, H), ig = inv.getContext('2d', { willReadFrequently: true }); ig.fillStyle = '#fff'; ig.fillRect(0, 0, W, H); ig.globalCompositeOperation = 'destination-out'; ig.drawImage(mask, 0, 0);
   ig.globalCompositeOperation = 'destination-over'; ig.fillStyle = '#444'; ig.fillRect(0, 0, W, H);
   b.drawImage(inv, 0, 0); b.restore();
   return { map: tex(c, { aniso: 16 }), mr: tex(mr, { srgb: false }), normal: tex(normalFromHeight(bc, 3.0), { srgb: false }), size: [1.70, 0.60] };
@@ -893,13 +893,13 @@ export function makePlaque(R, chars = '聽雨堂') {
 /** Palace-lantern panel atlas: 3 painted silk panels side by side (each 256x400). */
 export function makeLanternPanels(R) {
   const PW = 256, PH = 400, W = PW * 3, H = PH;
-  const c = canvas(W, H), g = c.getContext('2d');
+  const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true });
   const vn = makeVN(R);
   for (let p = 0; p < 3; p++) {
     const x0 = p * PW;
     silkGround(g, R, vn, x0, 0, PW, PH, [240, 226, 196], { scale: 0.01, weave: 0.05, edge: 0.0 });
     g.save(); g.beginPath(); g.rect(x0, 0, PW, PH); g.clip();
-    const L = canvas(PW, PH), lg = L.getContext('2d'); lg.lineCap = 'round';
+    const L = canvas(PW, PH), lg = L.getContext('2d', { willReadFrequently: true }); lg.lineCap = 'round';
     if (p === 0) { // plum branch with red blossoms
       const br = wander(R, PW * 0.22, PH * 0.88, -1.15, PH * 0.72, 4, 0.3, 0);
       stroke(lg, br, (t) => 7 * (1 - t * 0.8), ink, 0.85, 0.4, R);
@@ -928,7 +928,7 @@ export function makeLanternPanels(R) {
 }
 /** Emissive version of a lantern texture: brighter toward the hidden flame (centre of each panel). */
 function glowOf(src, cols, rows) {
-  const c = canvas(src.width, src.height), g = c.getContext('2d');
+  const c = canvas(src.width, src.height), g = c.getContext('2d', { willReadFrequently: true });
   g.drawImage(src, 0, 0);
   g.globalCompositeOperation = 'multiply';
   const pw = src.width / cols, ph = src.height / rows;
@@ -943,7 +943,7 @@ function glowOf(src, cols, rows) {
 
 /** Porch drum lantern gauze: ivory with red bands and the characters 「聽雨」 front & back. */
 export function makeDrumLantern(R) {
-  const W = 1024, H = 512, c = canvas(W, H), g = c.getContext('2d');
+  const W = 1024, H = 512, c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true });
   const vn = makeVN(R);
   silkGround(g, R, vn, 0, 0, W, H, [236, 212, 168], { scale: 0.01, weave: 0.07, edge: 0.0, contrast: 0.5 });
   // bamboo ribs behind the gauze show through as soft dark lines
@@ -953,7 +953,7 @@ export function makeDrumLantern(R) {
   // 「聽雨」 brush-written front & back (the gauze is wrapped: u runs around the drum)
   for (const cx of [W * 0.25, W * 0.75]) writeColumn(g, R, '聽雨', cx, H * 0.14, Math.round(H * 0.3), H * 0.36, FONT_KAI, { wobble: 0.014, rough: 0.006, press: 0.024, dry: 0.6, alpha: 0.9, bleed: 0.35 });
   // glow: brighter toward the vertical middle (flame), dimmer at the lacquer bands
-  const gc = canvas(W, H), gg = gc.getContext('2d'); gg.drawImage(c, 0, 0); gg.globalCompositeOperation = 'multiply';
+  const gc = canvas(W, H), gg = gc.getContext('2d', { willReadFrequently: true }); gg.drawImage(c, 0, 0); gg.globalCompositeOperation = 'multiply';
   const vg = gg.createLinearGradient(0, 0, 0, H); vg.addColorStop(0, 'rgb(110,100,90)'); vg.addColorStop(0.5, 'rgb(255,250,240)'); vg.addColorStop(1, 'rgb(130,115,100)');
   gg.fillStyle = vg; gg.fillRect(0, 0, W, H);
   return { map: tex(c, { aniso: 8 }), glow: tex(gc, { aniso: 8 }) };
@@ -962,7 +962,7 @@ export function makeDrumLantern(R) {
 // ------------------------------------------------------------------ cane seat 藤屉
 export function makeCane(R) {
   // 藤屉: hand-woven rattan in the classic open 'six-way' pattern, strands ~5 mm
-  const S = 512, c = canvas(S, S), g = c.getContext('2d');
+  const S = 512, c = canvas(S, S), g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = 'rgb(58,40,22)'; g.fillRect(0, 0, S, S);           // dark gaps (underside shadow)
   const n = 22, step = S / n, w = step * 0.42;
   const strand = (x0, y0, x1, y1, t) => {
@@ -992,7 +992,7 @@ export function makeCane(R) {
 /** Polished Dali marble: milk-white ground with soft grey-ink veining that reads as misty layered peaks
  *  (the stone is chosen and cut for its picture). Returns { map, orm }. */
 export function makeMarble(R) {
-  const S = 1024, c = canvas(S, S), g = c.getContext('2d');
+  const S = 1024, c = canvas(S, S), g = c.getContext('2d', { willReadFrequently: true });
   const vn = makeVN(R);
   g.fillStyle = 'rgb(206,204,196)'; g.fillRect(0, 0, S, S);
   g.globalCompositeOperation = 'soft-light'; g.drawImage(noiseCanvas(R, vn, 64, 64, 0.08, 4, 0.9), 0, 0, S, S); g.globalCompositeOperation = 'source-over';
@@ -1001,7 +1001,7 @@ export function makeMarble(R) {
   for (const [base, amp, col, a] of ranges) {
     const keys = []; for (let i = 0; i <= 8; i++) keys.push([S * (i / 8) * 1.1 - S * 0.05, S * (base - amp * (0.3 + 0.7 * R()) * Math.sin(Math.PI * (i / 8 + R() * 0.2)))]);
     const top = ridge(R, keys, 0.6, 6);
-    const L = canvas(S, S), lg = L.getContext('2d');
+    const L = canvas(S, S), lg = L.getContext('2d', { willReadFrequently: true });
     lg.beginPath(); lg.moveTo(top[0][0], S); for (const p of top) lg.lineTo(p[0], p[1]); lg.lineTo(top[top.length - 1][0], S); lg.closePath(); lg.clip();
     let minY = S; for (const p of top) minY = Math.min(minY, p[1]);
     const gr = lg.createLinearGradient(0, minY, 0, minY + S * 0.22);
@@ -1014,7 +1014,7 @@ export function makeMarble(R) {
   // a warm ochre seam and hairline veins
   stroke(g, wander(R, -10, S * 0.62, -0.08, S * 1.1, 6, 0.08, 0), 5, (al) => rgba(170, 130, 80, al), 0.22, 0.6, R);
   for (let k = 0; k < 12; k++) stroke(g, wander(R, R() * S, R() * S, R() * 6, S * (0.1 + R() * 0.3), 4, 0.3, 0), 0.7, (al) => rgba(70, 70, 76, al), 0.18, 0.3, R);
-  const o = canvas(256, 256), og = o.getContext('2d');
+  const o = canvas(256, 256), og = o.getContext('2d', { willReadFrequently: true });
   og.fillStyle = 'rgb(255,34,0)'; og.fillRect(0, 0, 256, 256);
   for (let k = 0; k < 40; k++) { og.fillStyle = `rgba(255,${60 + R() * 40},0,0.5)`; og.fillRect(R() * 256, R() * 256, 1 + R() * 30, 1); }   // fine polishing scratches
   return { map: tex(c, { aniso: 16 }), orm: tex(o, { srgb: false }) };
@@ -1030,16 +1030,16 @@ export function makeMarble(R) {
  * with a 火石紅 flush where the glaze stops. Returns { map, normal } (normal: orange-peel glaze + pinholes).
  */
 export function makeBlueWhite(R, bands, W = 1024, H = 512) {
-  const c = canvas(W, H), g = c.getContext('2d');
+  const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true });
   const vn = makeVN(R);
   // glaze ground: r5 a slightly bluish, never paper-white glaze (albedo ~0.7), a touch deeper where it pooled
   g.fillStyle = 'rgb(198,210,218)'; g.fillRect(0, 0, W, H);
   g.globalCompositeOperation = 'soft-light'; g.drawImage(noiseCanvas(R, vn, 64, 32, 0.12, 3, 0.5), 0, 0, W, H); g.globalCompositeOperation = 'source-over';
-  const L = canvas(W, H), lg = L.getContext('2d');
+  const L = canvas(W, H), lg = L.getContext('2d', { willReadFrequently: true });
   // r5 (detail#20): washes go into their OWN layer, painted opaque and composited once — overlapping petals no
   // longer stack into layered translucent vector shapes; the pigment is then mottled (heaped-and-piled density),
   // bled into the glaze, and spotted with blue-black iron crystals where the brush loaded up
-  const Wl = canvas(W, H), wg = Wl.getContext('2d');
+  const Wl = canvas(W, H), wg = Wl.getContext('2d', { willReadFrequently: true });
   const cob = (a) => rgba(14 + R() * 10, 28 + R() * 14, 98 + R() * 22, a);   // r5: deep 苏麻离青-like cobalt
   const wash = (a) => rgba(44 + R() * 12, 78 + R() * 16, 150 + R() * 20, a);
   const Y = (v) => H * (1 - v);
@@ -1139,7 +1139,7 @@ export function makeBlueWhite(R, bands, W = 1024, H = 512) {
   }
   // pigment density: two periodic-in-u alpha masks (fine 'heaped' mottle ~1 mm, broad loading ~1 cm) cut into both layers
   const mask = (mw, mh, freq, lo, hi) => {
-    const mc = canvas(mw, mh), mg2 = mc.getContext('2d'), img = mg2.createImageData(mw, mh), d = img.data;
+    const mc = canvas(mw, mh), mg2 = mc.getContext('2d', { willReadFrequently: true }), img = mg2.createImageData(mw, mh), d = img.data;
     const ox = R() * 100, oy = R() * 100;
     for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) {
       const t = i / mw, n = vn.fbm(i * freq + ox, j * freq + oy, 3) * (1 - t) + vn.fbm((i - mw) * freq + ox, j * freq + oy, 3) * t;
@@ -1148,7 +1148,7 @@ export function makeBlueWhite(R, bands, W = 1024, H = 512) {
     mg2.putImageData(img, 0, 0); return mc;
   };
   for (const [lay, lo] of [[Wl, 0.58], [L, 0.72]]) {
-    const lc = lay.getContext('2d');
+    const lc = lay.getContext('2d', { willReadFrequently: true });
     lc.globalCompositeOperation = 'destination-in';
     lc.drawImage(mask(Math.round(W / 4), Math.round(H / 4), 0.55, lo, 1.0), 0, 0, W, H);
     lc.drawImage(mask(Math.round(W / 24), Math.round(H / 24), 0.5, 0.7, 1.0), 0, 0, W, H);
@@ -1208,7 +1208,7 @@ export function makeBlueWhite(R, bands, W = 1024, H = 512) {
 
 /** Generic seamless wood-carving alpha pattern? (kept simple) — leaf texture for plants. */
 export function makeLeafTex(R, col = [52, 82, 40]) {
-  const W = 64, H = 256, c = canvas(W, H), g = c.getContext('2d');
+  const W = 64, H = 256, c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true });
   const gr = g.createLinearGradient(0, 0, W, 0);
   gr.addColorStop(0, rgba(col[0] * 0.75, col[1] * 0.75, col[2] * 0.75, 1)); gr.addColorStop(0.5, rgba(col[0] * 1.15, col[1] * 1.15, col[2] * 1.1, 1)); gr.addColorStop(1, rgba(col[0] * 0.75, col[1] * 0.75, col[2] * 0.75, 1));
   g.fillStyle = gr; g.fillRect(0, 0, W, H);
@@ -1224,7 +1224,7 @@ export function makeLeafTex(R, col = [52, 82, 40]) {
 let _flame = null;
 export function flameGradient() {
   if (_flame) return _flame;
-  const c = canvas(4, 128), g = c.getContext('2d');
+  const c = canvas(4, 128), g = c.getContext('2d', { willReadFrequently: true });
   const gr = g.createLinearGradient(0, 128, 0, 0);       // canvas bottom = flame base (v = 0)
   gr.addColorStop(0.0, 'rgb(40,55,150)'); gr.addColorStop(0.1, 'rgb(90,110,210)'); gr.addColorStop(0.22, 'rgb(255,214,150)');
   gr.addColorStop(0.45, 'rgb(255,240,205)'); gr.addColorStop(0.7, 'rgb(255,178,80)'); gr.addColorStop(0.9, 'rgb(215,90,26)'); gr.addColorStop(1.0, 'rgb(120,36,10)');
@@ -1239,7 +1239,7 @@ export function makeBrocade(R) {
   // r5 (detail#20): the motif is drawn as a DESIGN, then WOVEN: every 2-px weft row shows the design as 4-px floats
   // (staggered half a float per row), each float shaded like a raised thread, the ground as a 2/1 twill; old silk is
   // faded in soft patches (muted, slightly desaturated), so it reads as 锦 brocade, not a printed vector pattern.
-  const S = 512, dc = canvas(S, S), g = dc.getContext('2d');
+  const S = 512, dc = canvas(S, S), g = dc.getContext('2d', { willReadFrequently: true });
   g.fillStyle = 'rgb(34,50,58)'; g.fillRect(0, 0, S, S);
   const cell = S / 4, rr = cell * 0.62;
   const wrapDraw = (fn) => { for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { g.save(); g.translate(ox, oy); fn(); g.restore(); } };
@@ -1267,7 +1267,7 @@ export function makeBrocade(R) {
   });
   // ---- weave the design (tileable: float length 4 and row height 2 divide S; the fade field is a periodic sum)
   const D = g.getImageData(0, 0, S, S).data;
-  const c = canvas(S, S), cg = c.getContext('2d'), img = cg.createImageData(S, S), O = img.data;
+  const c = canvas(S, S), cg = c.getContext('2d', { willReadFrequently: true }), img = cg.createImageData(S, S), O = img.data;
   const h = canvas(S, S), hg = h.getContext('2d', { willReadFrequently: true }), himg = hg.createImageData(S, S), HO = himg.data;
   const ph = Array.from({ length: 6 }, () => R() * 6.283);
   const fade = (x, y) => 0.5 + 0.22 * Math.sin(6.283 * (x + 2 * y) / S + ph[0]) + 0.16 * Math.sin(6.283 * (3 * x - y) / S + ph[1])
@@ -1313,7 +1313,7 @@ export function makeBrocade(R) {
  * RGB and the coverage in A (no premultiplied-alpha black fringes in the mips).
  */
 export function makeCobweb(R, N = 1024) {
-  const c = canvas(N, N), g = c.getContext('2d');
+  const c = canvas(N, N), g = c.getContext('2d', { willReadFrequently: true });
   const WX = N * 0.86;
   g.lineCap = 'round';
   const line = (pts, w, a) => { g.strokeStyle = `rgba(255,255,255,${a})`; g.lineWidth = w; g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]); g.stroke(); };
@@ -1373,7 +1373,7 @@ export function makeCobweb(R, N = 1024) {
 /** r3b: dry fallen-leaf texture (u along the leaf, v across): ochre-brown, blotchy, darker margin, pale midrib and
  *  lateral veins, a few dark fungal spots. Shared by every blown-in leaf (per-leaf tone comes from aWear). */
 export function makeDryLeaf(R) {
-  const W = 256, H = 128, c = canvas(W, H), g = c.getContext('2d');
+  const W = 256, H = 128, c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = 'rgb(124,84,46)'; g.fillRect(0, 0, W, H);
   const cols = [[150, 106, 54], [100, 64, 34], [86, 60, 38], [146, 116, 64], [118, 92, 52]];
   for (let k = 0; k < 220; k++) {

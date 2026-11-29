@@ -20,6 +20,7 @@ import { planBackground, growBackgroundTree } from './trees/background.js';
 import { FoliageGrid } from './trees/crown_ao.js';
 import { windShadows } from '../core/wind.js';
 import { distToPolyline, pointInPolygon } from '../core/util.js';
+import { loadGeoPack } from '../core/baked.js';
 
 export const meta = { name: 'trees', label: '嘉木', order: 40 };
 
@@ -114,9 +115,85 @@ export async function build(ctx, root) {
   let tY = performance.now();
   const breathe = async (force = false) => { if (ctx.yield && (force || performance.now() - tY > 80)) { await ctx.yield(); tY = performance.now(); } };
   const atlasP = buildLeafAtlas();                     // painting starts in workers right away
-  const useTL = ctx.params.get('treeTL') !== '0';
-  const bladeP = useTL ? buildBladeAtlas() : Promise.resolve(null);   // r3b: single-leaf blade atlas (5th worker)
-  COMP.on = ctx.params.get('ao') !== '0' && ctx.params.get('post') !== '0';   // leaf lift only when GTAO runs
+  const useTL = ctx.params.has('treeTL') ? ctx.params.get('treeTL') !== '0' : (ctx.quality?.trueLeaves ?? false);
+  const bladeP = useTL ? buildBladeAtlas() : Promise.resolve(null);
+  COMP.on = !!ctx.post?.gtao;
+  // Fast path: load pre-baked tree bark & leaf-card geometries (0s CPU growth / voxel AO!)
+  if (!useTL && ctx.params?.get('nobake') !== '1') {
+    const packId = ctx.quality?.geoPack || 'lo';
+    const barkNames = [...new Set(Object.values(SPECIES_CFG).map((c) => c.bark))];
+    const [tg, atlas, barkTex] = await Promise.all([
+      loadGeoPack(`./baked/geo/trees_${packId}.bin.gz`),
+      atlasP,
+      buildBarkTextures(ctx.renderer, barkNames),
+    ]);
+    if (tg) {
+      const tG0 = performance.now();
+      const barkMats = {}, leafMats = {};
+      const nrmOpt = ctx.params.has('treeNrm') ? { nrmScale: parseFloat(ctx.params.get('treeNrm')) } : {};
+      const getBarkMat = (type, cls) => {
+        const k = type + '|' + cls;
+        if (!barkMats[k]) {
+          const W = WIND_CLASSES[cls] || WIND_CLASSES.canopy;
+          barkMats[k] = makeBarkMaterial(ctx, barkTex[type] || barkTex.fine, { name: k, amp: W.amp, freq: W.freq });
+          barkMats[k].userData.prepass = makePrepass(ctx, barkMats[k]);
+        }
+        return barkMats[k];
+      };
+      const getLeafMat = (cls) => {
+        if (!leafMats[cls]) {
+          const W = WIND_CLASSES[cls] || WIND_CLASSES.canopy;
+          leafMats[cls] = makeLeafMaterial(ctx, atlas, { name: cls, amp: W.amp, flutter: W.flutter, freq: W.freq, specOcc: W.specOcc, sss: LEAF_SSS, ...nrmOpt });
+          leafMats[cls].userData.prepass = makePrepass(ctx, leafMats[cls], atlas.color);
+        }
+        return leafMats[cls];
+      };
+      let nTris = 0;
+      for (const mName of (tg.meta.meshes || [])) {
+        const g = tg.geos[mName]; if (!g) continue;
+        // Guard against pre-baked windBr=(0,0,0,0) from upstream stem._br NaN sanitization
+        const _wb = g.getAttribute('windBr');
+        if (_wb) { const _wa = _wb.array; for (let _k = 3; _k < _wa.length; _k += 4) if (_wa[_k] === 0) _wa[_k] = -1; }
+        nTris += (g.index ? g.index.count : g.attributes.position.count) / 3;
+        if (mName === 'bark_background') {
+          const bm = makeBarkMaterial(ctx, barkTex.fine, { name: 'background', amp: 0.05, freq: 0.5 });
+          const m = new THREE.Mesh(g, bm); m.name = mName;
+          ctx.tag(m, { noRainOcc: true, noCastShadow: true, noAO: true, noPointShadow: true });
+          root.add(m);
+        } else if (mName === 'leaves_background') {
+          const lm = makeLeafMaterial(ctx, atlas, { name: 'background', translAmb: 0.12, amp: 0.12, flutter: 0.0, freq: 0.45, nrmScale: 0.6, dirAO: 0.3, sss: LEAF_SSS });
+          const m = new THREE.Mesh(g, lm); m.name = mName; windShadows(m);
+          ctx.tag(m, { foliage: true, noPointShadow: true, noCastShadow: true });
+          root.add(m);
+        } else if (mName.startsWith('bark_')) {
+          const rest = mName.slice(5);
+          const sep = rest.lastIndexOf('_');
+          const type = rest.slice(0, sep), cls = rest.slice(sep + 1);
+          const bm = getBarkMat(type, cls);
+          const m = new THREE.Mesh(g, bm); m.name = mName; windShadows(m);
+          ctx.tag(m, { noRainOcc: true }); m.userData.prepassMaterial = bm.userData.prepass;
+          root.add(m);
+        } else if (mName.startsWith('leaves_')) {
+          const cls = mName.slice(7);
+          const lm = getLeafMat(cls);
+          const m = new THREE.Mesh(g, lm); m.name = mName; windShadows(m);
+          ctx.tag(m, { foliage: true }); m.userData.prepassMaterial = lm.userData.prepass;
+          root.add(m);
+        }
+      }
+      for (const d of (tg.meta.drips || [])) {
+        ctx.addDripPoints?.(d.pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])), d.opts);
+      }
+      for (const c of (tg.meta.trunks || [])) ctx.collision.addCylinder(c[0], c[1], c[2], c[3], c[4]);
+      LOD.uTreeCam.value.copy(ctx.camera.position);
+      ctx.onUpdate(() => {
+        LOD.uTreeCam.value.copy(ctx.camera.position);
+        TL_U.uTLWet.value = ctx.env.uniforms.uWetness.value;
+      });
+      console.log(`[trees] loaded pre-baked ${packId} geo (${(tg.meta.meshes||[]).length} meshes, ${Math.round(nTris)} tris) in ${Math.round(performance.now() - tG0)} ms`);
+      return;
+    }
+  }
   const blockFn = makeBlockFn(layout);
   let t = performance.now();
   const barkTypes = [...new Set(Object.values(SPECIES_CFG).map((c) => c.bark))];
@@ -178,7 +255,7 @@ export async function build(ctx, root) {
   if (ctx.params.has('treeDpDbg')) for (const T of trees) for (const q of T.scars || []) console.log('[trees] scar', T.sp, q.c.x.toFixed(2), q.c.y.toFixed(2), q.c.z.toFixed(2), 'out', q.out.x.toFixed(2), q.out.z.toFixed(2), 'h', q.h.toFixed(2), 'w', q.w.toFixed(3));
   await breathe(true);
   let bgTrees = [];
-  try { if (!ctx.params.has('treeNoBg')) bgTrees = planBackground(layout).map((p) => growBackgroundTree(layout, p, { cards: ctx.params.has('treeBgCards') })); /* fix1: true-leaf crowns (cards only for A/B) */ } catch (e) { console.error('[trees] background failed', e); }
+  try { if (!ctx.params.has('treeNoBg')) bgTrees = planBackground(layout).map((p) => growBackgroundTree(layout, p, { cards: ctx.params.has('treeBgCards') || !useTL })); /* fix1: true-leaf crowns (cards only for A/B) */ } catch (e) { console.error('[trees] background failed', e); }
 
   t = performance.now();
   const atlas = await atlasP;
@@ -379,7 +456,7 @@ export async function build(ctx, root) {
       carrier.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -1000, 0), 0.01);
       carrier.name = 'leaves_true_pm'; carrier.frustumCulled = true;
       ctx.tag(carrier, { foliage: true, noCastShadow: true, noPointShadow: true, noReceiveShadow: true });
-      carrier.userData.pmProxy = makeLeafProxy(ctx, TLS, { maxVerts: parseFloat(ctx.params.get('treePmMax') || '6e6') });
+      // pmProxy stripped (path-tracer only)
       root.add(carrier);
       tlCarrier = carrier; tlCarrierGeo = carrier.geometry;
       stats.tl = { ...tl.stats, sel: tlSel };

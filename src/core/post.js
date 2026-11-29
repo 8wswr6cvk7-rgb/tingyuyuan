@@ -109,7 +109,7 @@ class Prepass {
   }
 }
 
-export function createPost(ctx, { width, height, samples = 4, ao = true }) {
+export function createPost(ctx, { width, height, samples = 4, ao = true, aoSamples = 24, pdSamples = 16, lite = false }) {
   const { renderer, scene, camera } = ctx;
   const rt = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, samples });
   const composer = new EffectComposer(renderer, rt);
@@ -121,15 +121,15 @@ export function createPost(ctx, { width, height, samples = 4, ao = true }) {
     gtao = new GTAOPass(scene, camera, width, height);
     gtao._renderGBuffer = false;          // we render the G-buffer ourselves (prepass), before the beauty pass
     gtao.blendIntensity = 0.9;
-    gtao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.6, thickness: 1.4, scale: 1.0, samples: 24, distanceFallOff: 1.0 });
-    gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+    gtao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.6, thickness: 1.4, scale: 1.0, samples: aoSamples, distanceFallOff: 1.0 });
+    gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: pdSamples <= 8 ? 1 : 2, samples: pdSamples });
     gtao.userData = { aoMode: 'beauty' };
     composer.addPass(gtao);
     prepass = new Prepass(ctx);
     const u = ctx.env.uniforms;
     u.uSceneDepth.value = gtao.depthTexture;
   }
-  const bloom = new UnrealBloomPass(new THREE.Vector2(width, height), 0.35, 0.6, 0.95);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(lite ? Math.max(1, width >> 1) : width, lite ? Math.max(1, height >> 1) : height), 0.35, 0.6, 0.95);
   // round 3: clamp the per-pixel bloom INPUT luminance (scene-linear, pre-exposure) so sub-pixel speculars
   // (wet leaf glints) cannot become bloomed stars; lamps / flames still bloom (clamp >> lantern silk radiance)
   {
@@ -146,16 +146,17 @@ export function createPost(ctx, { width, height, samples = 4, ao = true }) {
   const output = new OutputPass();
   composer.addPass(output);
   const grain = new ShaderPass(GrainShader);
-  composer.addPass(grain);
+  if (!lite) composer.addPass(grain);
   const renderPass = composer.passes[0];
   // FX slots (see core/fx/index.js): passes are re-ordered into the fixed pipeline skeleton
   const slots = { hdr: [], postAO: [], preGrade: [], ldr: [] };
   const rebuild = () => {
     const by = (a) => a.slice().sort((x, y) => x.order - y.order).map((e) => e.pass);
-    composer.passes = [renderPass, ...by(slots.hdr), ...(gtao ? [gtao] : []), ...by(slots.postAO), bloom, ...by(slots.preGrade), grade, output, ...by(slots.ldr), grain];
+    composer.passes = [renderPass, ...by(slots.hdr), ...(gtao ? [gtao] : []), ...by(slots.postAO), bloom, ...by(slots.preGrade), grade, output, ...by(slots.ldr), ...(lite ? [] : [grain])];
     for (const p of composer.passes) p.renderToScreen = false;
     composer.passes[composer.passes.length - 1].renderToScreen = true;
   };
+  if (lite) rebuild();
   // hooks: beforePrepass / afterPrepass (r) around the normal/depth prepass; afterUpdate (env) right after the
   // time-of-day grade is set each frame (round 3: FX that modulate grade contrast / saturation go here)
   const hooks = { beforePrepass: [], afterPrepass: [], afterUpdate: [] };

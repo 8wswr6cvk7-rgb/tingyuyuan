@@ -29,7 +29,7 @@ function noiseSampler(noiseTex) {
 
 /** height (Float32, w*h, row 0 = top of canvas) -> normal-map canvas (OpenGL +Y, flipY texture) */
 function normalCanvas(hgt, w, h, k, wrap = true) {
-  const c = canvas(w, h), g = c.getContext('2d'), img = g.createImageData(w, h), D = img.data;
+  const c = canvas(w, h), g = c.getContext('2d', { willReadFrequently: true }), img = g.createImageData(w, h), D = img.data;
   const H = (x, y) => {
     if (wrap) { x = (x + w) % w; y = (y + h) % h; } else { x = Math.max(0, Math.min(w - 1, x)); y = Math.max(0, Math.min(h - 1, y)); }
     return hgt[y * w + x];
@@ -42,7 +42,7 @@ function normalCanvas(hgt, w, h, k, wrap = true) {
   g.putImageData(img, 0, 0); return c;
 }
 function grayCanvas(vals, w, h) {
-  const c = canvas(w, h), g = c.getContext('2d'), img = g.createImageData(w, h), D = img.data;
+  const c = canvas(w, h), g = c.getContext('2d', { willReadFrequently: true }), img = g.createImageData(w, h), D = img.data;
   for (let i = 0; i < w * h; i++) { const v = Math.max(0, Math.min(255, vals[i] * 255)); D[i * 4] = D[i * 4 + 1] = D[i * 4 + 2] = v; D[i * 4 + 3] = 255; }
   g.putImageData(img, 0, 0); return c;
 }
@@ -86,7 +86,7 @@ function blur(f, w, h, r, wrap = true) {
 }
 /** read alpha (or red) of a canvas into Float32 0..1 */
 function readMask(c, ch = 3) {
-  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, o = new Float32Array(c.width * c.height);
+  const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data, o = new Float32Array(c.width * c.height);
   for (let i = 0; i < o.length; i++) o[i] = d[i * 4 + ch] / 255;
   return o;
 }
@@ -131,7 +131,7 @@ export function makeTileTextures(ctx) {
     col[i] = Math.pow(R, 1 / 2.2) * 255; col[i + 1] = Math.pow(G, 1 / 2.2) * 255; col[i + 2] = Math.pow(B, 1 / 2.2) * 255; col[i + 3] = 255;
     rough[y * W + x] = 0.72 + 0.16 * n1 - 0.1 * shadow;
   }
-  const c = canvas(W, H); const g2 = c.getContext('2d'); const img = g2.createImageData(W, H); img.data.set(col); g2.putImageData(img, 0, 0);
+  const c = canvas(W, H); const g2 = c.getContext('2d', { willReadFrequently: true }); const img = g2.createImageData(W, H); img.data.set(col); g2.putImageData(img, 0, 0);
   const rep = [1 / U, 1 / V];
   return {
     map: tex(c, true, ctx.renderer, rep),
@@ -175,7 +175,7 @@ export function makeDressedBrickTextures(ctx, seed = 7) {
       rough[y * W + x] = 0.58 + 0.2 * n1 + 0.15 * joint;
     }
   }
-  const c = canvas(W, H); const g2 = c.getContext('2d'); const img = g2.createImageData(W, H); img.data.set(col); g2.putImageData(img, 0, 0);
+  const c = canvas(W, H); const g2 = c.getContext('2d', { willReadFrequently: true }); const img = g2.createImageData(W, H); img.data.set(col); g2.putImageData(img, 0, 0);
   const rep = [1 / U, 1 / V];
   return {
     canvas: c, hgt, rgba: col, W, H,
@@ -238,7 +238,7 @@ export function makeCorbelTextures(ctx) {
       hgt[y * W + x] = hh; rough[y * W + x] = rr;
     }
   }
-  const c = canvas(W, H); const g2 = c.getContext('2d'); const img = g2.createImageData(W, H); img.data.set(col); g2.putImageData(img, 0, 0);
+  const c = canvas(W, H); const g2 = c.getContext('2d', { willReadFrequently: true }); const img = g2.createImageData(W, H); img.data.set(col); g2.putImageData(img, 0, 0);
   const rep = [1 / U, 1 / V];
   return {
     map: tex(c, true, ctx.renderer, rep),
@@ -250,7 +250,7 @@ export function makeCorbelTextures(ctx) {
 // --------------------------------------------------------------------------- calligraphy
 /** Draw characters (array) right-to-left horizontally into a mask canvas. Returns canvas (white glyphs, alpha). */
 function glyphMask(W, H, chars, font, sizeFrac, opts = {}) {
-  const c = canvas(W, H), g = c.getContext('2d');
+  const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   const n = chars.length, fs = Math.floor(H * sizeFrac);
   g.font = `${opts.weight || ''} ${fs}px ${font}`;
@@ -264,7 +264,7 @@ function glyphMask(W, H, chars, font, sizeFrac, opts = {}) {
 }
 function finish(ctx, W, H, col, hgt, rough, k, raw) {
   if (raw) return { W, H, col, hgt, rough, k };
-  const c = canvas(W, H); const g2 = c.getContext('2d'); const img = g2.createImageData(W, H); img.data.set(col); g2.putImageData(img, 0, 0);
+  const c = canvas(W, H); const g2 = c.getContext('2d', { willReadFrequently: true }); const img = g2.createImageData(W, H); img.data.set(col); g2.putImageData(img, 0, 0);
   return { map: tex(c, true, ctx.renderer), normalMap: tex(normalCanvas(hgt, W, H, k, false), false, ctx.renderer), roughnessMap: tex(grayCanvas(rough, W, H), false, ctx.renderer) };
 }
 /** vertical small inscription (款) column: chars top->bottom at (x, y0) */
@@ -280,7 +280,7 @@ export function makeBrickPlaque(ctx, chars, opts = {}) {
   const N = noiseSampler(ctx.noiseTexture);
   const m = glyphMask(W, H, chars, opts.font || FONT_LI, opts.size || 0.66, { x0: opts.x0 ?? 0.15, x1: opts.x1 ?? 0.85, y: 0.53 });
   // small 款 columns
-  const g = m.getContext('2d'); g.fillStyle = '#fff';
+  const g = m.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff';
   if (opts.left) drawColumn(g, opts.left, W * 0.055, H * 0.25, H * 0.085, FONT_KAI);
   if (opts.right) drawColumn(g, opts.right, W * 0.945, H * 0.2, H * 0.085, FONT_KAI);
   let mask = readMask(m);
@@ -312,7 +312,7 @@ export function makeWoodPlaque(ctx, chars, opts = {}) {
   const W = opts.w || 768, H = opts.h || 320;
   const N = noiseSampler(ctx.noiseTexture);
   const m = glyphMask(W, H, chars, opts.font || FONT_XING, opts.size || 0.7, { x0: 0.3, x1: 0.72, y: 0.53 });
-  const g = m.getContext('2d'); g.fillStyle = '#fff';
+  const g = m.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff';
   drawColumn(g, opts.left || ['壬', '寅', '秋'], W * 0.12, H * 0.32, H * 0.075, FONT_KAI);
   drawColumn(g, opts.right || ['補', '園', '主', '人'], W * 0.89, H * 0.22, H * 0.07, FONT_KAI);
   const mask = blur(readMask(m), W, H, 1, false);
@@ -348,7 +348,7 @@ export function makeHoodPanels(ctx, chars, opts = {}) {
   const base = opts.base || makeDressedBrickTextures(ctx, 21);
   const bc = base.rgba, BW = base.W, BH = base.H;
   // relief height canvas
-  const hc = canvas(W, H), g = hc.getContext('2d');
+  const hc = canvas(W, H), g = hc.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   // 字碑 (left 512): raised frame + incised chars
   g.strokeStyle = '#fff'; g.lineWidth = 10; g.strokeRect(14, 14, 512 - 28, H - 28);
@@ -379,7 +379,7 @@ export function makeHoodPanels(ctx, chars, opts = {}) {
   g.restore();
   let hgtRelief = blur(readMask(hc, 0), W, H, 2, false);
   // characters (incised) in 字碑
-  const m = canvas(W, H), mg = m.getContext('2d'); mg.fillStyle = '#fff'; mg.textAlign = 'center'; mg.textBaseline = 'middle';
+  const m = canvas(W, H), mg = m.getContext('2d', { willReadFrequently: true }); mg.fillStyle = '#fff'; mg.textAlign = 'center'; mg.textBaseline = 'middle';
   mg.font = `${Math.floor(H * 0.58)}px ${FONT_LI}`;
   const n = chars.length;
   for (let i = 0; i < n; i++) mg.fillText(chars[i], 512 * (0.72 - 0.44 * (n === 1 ? 0.5 : i / (n - 1))), H * 0.53);
@@ -416,7 +416,7 @@ export function makeWangzhuan(ctx) {
     col[i] = Math.pow(gv * 0.98, 1 / 2.2) * 255; col[i + 1] = Math.pow(gv, 1 / 2.2) * 255; col[i + 2] = Math.pow(gv * 1.02, 1 / 2.2) * 255; col[i + 3] = 255;
     hgt[y * W + x] = -joint * 0.4 + n * 0.05;
   }
-  const c = canvas(W, H); const g2 = c.getContext('2d'); const img = g2.createImageData(W, H); img.data.set(col); g2.putImageData(img, 0, 0);
+  const c = canvas(W, H); const g2 = c.getContext('2d', { willReadFrequently: true }); const img = g2.createImageData(W, H); img.data.set(col); g2.putImageData(img, 0, 0);
   const rgh = new Float32Array(W * H); for (let i = 0; i < W * H; i++) rgh[i] = 0.82 + 0.1 * (hgt[i] + 0.4);
   return { map: tex(c, true, ctx.renderer, [1 / U, 1 / V]), normalMap: tex(normalCanvas(hgt, W, H, 1.5), false, ctx.renderer, [1 / U, 1 / V]), roughnessMap: tex(grayCanvas(rgh, W, H), false, ctx.renderer, [1 / U, 1 / V]) };
 }
@@ -425,7 +425,7 @@ export function makeWangzhuan(ctx) {
 export function makeStoneTablet(ctx, text, cols = 9, opts = {}) {
   const W = 1024, H = 384;
   const N = noiseSampler(ctx.noiseTexture);
-  const m = canvas(W, H), g = m.getContext('2d'); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const m = canvas(W, H), g = m.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   const per = Math.ceil(text.length / cols), fs = Math.floor((H * 0.82) / per);
   g.font = `${fs}px ${FONT_XING}`;
   let k = 0;
@@ -468,7 +468,7 @@ export function makeSignsAtlas(ctx, brickBase) {
   const rects = {};
   for (const [k, p] of Object.entries(parts)) {
     const [ox, oy] = place[k];
-    const nc = normalCanvas(p.hgt, p.W, p.H, p.k, false).getContext('2d').getImageData(0, 0, p.W, p.H).data;
+    const nc = normalCanvas(p.hgt, p.W, p.H, p.k, false).getContext('2d', { willReadFrequently: true }).getImageData(0, 0, p.W, p.H).data;
     for (let y = 0; y < p.H; y++) for (let x = 0; x < p.W; x++) {
       const si = (y * p.W + x) * 4, di = ((oy + y) * AW + ox + x) * 4;
       col[di] = p.col[si]; col[di + 1] = p.col[si + 1]; col[di + 2] = p.col[si + 2];
@@ -477,7 +477,7 @@ export function makeSignsAtlas(ctx, brickBase) {
     }
     rects[k] = [(ox + 0.5) / AW, 1 - (oy + p.H - 0.5) / AH, (ox + p.W - 0.5) / AW, 1 - (oy + 0.5) / AH];
   }
-  const mk = (data) => { const c = canvas(AW, AH); const g = c.getContext('2d'); const img = g.createImageData(AW, AH); img.data.set(data); g.putImageData(img, 0, 0); return c; };
+  const mk = (data) => { const c = canvas(AW, AH); const g = c.getContext('2d', { willReadFrequently: true }); const img = g.createImageData(AW, AH); img.data.set(data); g.putImageData(img, 0, 0); return c; };
   const t = (c, srgb) => { const x = tex(c, srgb, ctx.renderer); x.wrapS = x.wrapT = THREE.ClampToEdgeWrapping; return x; };
   return { map: t(mk(col), true), normalMap: t(mk(nrmA), false), roughnessMap: t(grayCanvas(rough, AW, AH), false), rects };
 }
@@ -496,7 +496,7 @@ export function makeStreakAlpha(ctx) {
     const edge = Math.min(1, Math.min(x, W - 1 - x) / (W * 0.18));
     a[y * W + x] = Math.min(1, (Math.max(v, top) * (0.55 + 0.6 * N(x * 0.4, y * 0.9, 2))) * edge);
   }
-  const c = canvas(W, H), g = c.getContext('2d'), img = g.createImageData(W, H);
+  const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }), img = g.createImageData(W, H);
   for (let i = 0; i < W * H; i++) { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = a[i] * 255; img.data[i * 4 + 3] = 255; }
   g.putImageData(img, 0, 0);
   const t = tex(c, false, ctx.renderer); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t;
@@ -533,7 +533,7 @@ export function makeFarRoofTextures(ctx) {
     col[i] = Math.pow(R, 1 / 2.2) * 255; col[i + 1] = Math.pow(G, 1 / 2.2) * 255; col[i + 2] = Math.pow(B, 1 / 2.2) * 255; col[i + 3] = 255;
     rough[y * W + x] = 0.7 + 0.15 * n1 + (isCover ? -0.05 : 0.08);
   }
-  const c = canvas(W, H); const g2 = c.getContext('2d'); const img = g2.createImageData(W, H); img.data.set(col); g2.putImageData(img, 0, 0);
+  const c = canvas(W, H); const g2 = c.getContext('2d', { willReadFrequently: true }); const img = g2.createImageData(W, H); img.data.set(col); g2.putImageData(img, 0, 0);
   const rep = [1 / U, 1 / V];
   const texel = U / W;
   return { map: tex(c, true, ctx.renderer, rep), normalMap: tex(normalCanvas(hgt, W, H, 0.5 / texel), false, ctx.renderer, rep), roughnessMap: tex(grayCanvas(rough, W, H), false, ctx.renderer, rep) };
@@ -559,7 +559,7 @@ export function makeSquareTiles(ctx) {
     hgt[y * W + x] = -joint * 0.5 - Math.max(0, 1 - jd / 0.012) * 0.12 + (n2 - 0.5) * 0.04;
     rough[y * W + x] = 0.55 + 0.25 * n1 + 0.15 * joint;
   }
-  const c = canvas(W, H); const g2 = c.getContext('2d'); const img = g2.createImageData(W, H); img.data.set(col); g2.putImageData(img, 0, 0);
+  const c = canvas(W, H); const g2 = c.getContext('2d', { willReadFrequently: true }); const img = g2.createImageData(W, H); img.data.set(col); g2.putImageData(img, 0, 0);
   const rep = [1 / S, 1 / S];
   return { map: tex(c, true, ctx.renderer, rep), normalMap: tex(normalCanvas(hgt, W, H, 2.0), false, ctx.renderer, rep), roughnessMap: ormTex(rough, hgt, W, H, ctx.renderer, rep) };
 }
@@ -572,7 +572,7 @@ export function makeSquareTiles(ctx) {
 export function makeGlowAtlas(ctx) {
   const AW = 1024, AH = 512, S = 256;
   const r = rng(61);
-  const bars = canvas(AW, AH), bg = bars.getContext('2d');
+  const bars = canvas(AW, AH), bg = bars.getContext('2d', { willReadFrequently: true });
   bg.fillStyle = '#000'; bg.fillRect(0, 0, AW, AH);
   bg.fillStyle = '#fff'; bg.strokeStyle = '#fff'; bg.lineCap = 'square';
   const frame = (ox, oy, t = 16) => { bg.fillRect(ox, oy, S, t); bg.fillRect(ox, oy + S - t, S, t); bg.fillRect(ox, oy, t, S); bg.fillRect(ox + S - t, oy, t, S); };
@@ -619,7 +619,7 @@ export function makeGlowAtlas(ctx) {
     const e = (1 - k) * centre * (0.9 + 0.1 * n1);
     em[i] = Math.pow(Math.min(1, e), 1 / 2.2) * 255; em[i + 1] = Math.pow(Math.min(1, e * 0.82), 1 / 2.2) * 255; em[i + 2] = Math.pow(Math.min(1, e * 0.55), 1 / 2.2) * 255; em[i + 3] = 255;
   }
-  const mk = (data) => { const c = canvas(AW, AH); const g = c.getContext('2d'); const img = g.createImageData(AW, AH); img.data.set(data); g.putImageData(img, 0, 0); return c; };
+  const mk = (data) => { const c = canvas(AW, AH); const g = c.getContext('2d', { willReadFrequently: true }); const img = g.createImageData(AW, AH); img.data.set(data); g.putImageData(img, 0, 0); return c; };
   const t1 = tex(mk(col), true, ctx.renderer), t2 = tex(mk(em), true, ctx.renderer);
   for (const t of [t1, t2]) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   return { map: t1, emissive: t2, cells: { silk: [0, 0, 0.25, 0.5] } };

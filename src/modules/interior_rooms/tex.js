@@ -24,7 +24,7 @@ export function toTex(c, o = {}) {
 // ----------------------------------------------------------------------------- noise helpers
 /** Small value-noise canvas (grey) used as a stamp for mottling. */
 function noiseStamp(size, cells, seed, contrast = 1) {
-  const r = rng(seed); const c = canvas(size, size); const g = c.getContext('2d');
+  const r = rng(seed); const c = canvas(size, size); const g = c.getContext('2d', { willReadFrequently: true });
   const img = g.createImageData(size, size);
   const grid = []; for (let i = 0; i < cells * cells; i++) grid.push(r());
   const at = (x, y) => grid[((y % cells + cells) % cells) * cells + ((x % cells + cells) % cells)];
@@ -186,7 +186,7 @@ function seal(g, text, x, y, s, style = 'white', r = rng(5)) {
  */
 export function calligraphySheet(seed = 11) {
   const W = 2048, H = 1228; // 0.70 x 0.42 m
-  const c = canvas(W, H), g = c.getContext('2d'); const r = rng(seed);
+  const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
   g.fillStyle = '#ebe5d6'; g.fillRect(0, 0, W, H);
   mottle(g, W, H, seed, 0.12);
   fibres(g, W, H, seed + 1, 2600, '#b8ad95', 26, 0.10);
@@ -333,7 +333,7 @@ function paintBamboo(g, X, Y, W, H, seed) {
 /** Full hanging scroll (立轴) texture incl. mounting. Physical 0.56 x 1.92 m. */
 export function hangingScroll(seed = 21) {
   const W = 900, H = 3086; // px; 0.56 m x 1.92 m
-  const c = canvas(W, H), g = c.getContext('2d'); const r = rng(seed);
+  const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
   const mpp = 1.92 / H; const px = (m) => m / mpp;
   // mounting silk (天头/地头): pale blue-grey damask
   g.fillStyle = '#a9b0ab'; g.fillRect(0, 0, W, H);
@@ -407,7 +407,7 @@ function ageSilk(g, W, H, seed, r) {
   g.restore();
 }
 export function screenSilk(seed = 41) {
-  const W = 1536, H = 768; const c = canvas(W, H), g = c.getContext('2d'); const r = rng(seed);
+  const W = 1536, H = 768; const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
   g.fillStyle = '#d9cfb6'; g.fillRect(0, 0, W, H); mottle(g, W, H, seed, 0.12); fibres(g, W, H, seed + 1, 800, '#9c8b6a', 24, 0.06);
   // distant mountains: layered ridges with wash
   for (let layer = 0; layer < 4; layer++) {
@@ -439,7 +439,7 @@ export function screenSilk(seed = 41) {
  */
 export function bookAtlas(seed = 31) {
   // r3b: painted at 2x (2048 px) in the same 1024 logical layout: page edges, stitching and title slips stay crisp at 0.6 m
-  const S = 1024, RES = 2; const c = canvas(S * RES, S * RES), g = c.getContext('2d'); const r = rng(seed);
+  const S = 1024, RES = 2; const c = canvas(S * RES, S * RES), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
   g.scale(RES, RES);
   const R = {}; const rect = (x, y, w, h) => [x / S, 1 - (y + h) / S, (x + w) / S, 1 - y / S];
   // cloth (0,0,512,256)
@@ -533,8 +533,8 @@ export function bookAtlas(seed = 31) {
 /** Black lacquer with 蛇腹断 / 流水断 cracks. Returns {map, rough}. u along qin length (1.22 m). */
 export function qinLacquer(seed = 51) {
   const W = 2048, H = 384; const r = rng(seed);
-  const c = canvas(W, H), g = c.getContext('2d');
-  const rc = canvas(W, H), gr = rc.getContext('2d');
+  const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true });
+  const rc = canvas(W, H), gr = rc.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#0d0b0a'; g.fillRect(0, 0, W, H);
   gr.fillStyle = '#383838'; gr.fillRect(0, 0, W, H); // roughness ~0.22
   mottle(g, W, H, seed, 0.05);
@@ -571,7 +571,7 @@ export function qinLacquer(seed = 51) {
     gr.fillStyle = '#202020'; gr.beginPath(); gr.arc(hx, H * 0.84, rr, 0, Math.PI * 2); gr.fill();
   }
   // ORM packing for the material library (R = AO 1, G = roughness, B = metal 0)
-  const oc = canvas(W, H), go = oc.getContext('2d'); go.drawImage(rc, 0, 0);
+  const oc = canvas(W, H), go = oc.getContext('2d', { willReadFrequently: true }); go.drawImage(rc, 0, 0);
   const id = go.getImageData(0, 0, W, H); for (let i = 0; i < id.data.length; i += 4) { id.data[i + 1] = id.data[i]; id.data[i] = 255; id.data[i + 2] = 0; id.data[i + 3] = 255; }
   go.putImageData(id, 0, 0);
   return { map: toTex(c, { clamp: true }), rough: toTex(rc, { srgb: false, clamp: true }), orm: toTex(oc, { srgb: false, clamp: true }), huiF, yueshan: 0.035, longyin: 1.19 };
@@ -580,7 +580,7 @@ export function qinLacquer(seed = 51) {
 // ----------------------------------------------------------------------------- cane & mats
 /** 藤屉 fine cane weave (hexagonal) — map + bump. One tile = 0.08 m. */
 export function caneWeave(seed = 61) {
-  const S = 512; const c = canvas(S, S), g = c.getContext('2d'); const b = canvas(S, S), gb = b.getContext('2d');
+  const S = 512; const c = canvas(S, S), g = c.getContext('2d', { willReadFrequently: true }); const b = canvas(S, S), gb = b.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#2a2016'; g.fillRect(0, 0, S, S); gb.fillStyle = '#000'; gb.fillRect(0, 0, S, S);
   const r = rng(seed); const sp = S / 12;
   const strand = (ang) => {
@@ -601,8 +601,8 @@ export function caneWeave(seed = 61) {
 }
 /** 凉席 fine bamboo-strip mat. tile 0.2 m. */
 export function bambooMat(seed = 62) {
-  const S = 512; const c = canvas(S, S), g = c.getContext('2d'); const r = rng(seed);
-  const b = canvas(S, S), gb = b.getContext('2d');
+  const S = 512; const c = canvas(S, S), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
+  const b = canvas(S, S), gb = b.getContext('2d', { willReadFrequently: true });
   const sw = S / 34;
   for (let i = 0; i < 34; i++) {
     const t = r(); g.fillStyle = `rgb(${178 + t * 34},${146 + t * 30},${92 + t * 24})`; g.fillRect(0, i * sw, S, sw - 1);
@@ -622,7 +622,7 @@ export function bambooMat(seed = 62) {
 // ----------------------------------------------------------------------------- textiles
 /** Satin with woven roundel pattern (quilt / cushion). tile 0.36 m. */
 export function satinPattern(seed, base, motif, o = {}) {
-  const S = 512; const c = canvas(S, S), g = c.getContext('2d'); const r = rng(seed);
+  const S = 512; const c = canvas(S, S), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
   g.fillStyle = base; g.fillRect(0, 0, S, S);
   mottle(g, S, S, seed, 0.06);
   g.save(); g.strokeStyle = motif; g.fillStyle = motif; g.globalAlpha = o.alpha ?? 0.45; g.lineWidth = 2.2;
@@ -648,7 +648,7 @@ export function satinPattern(seed, base, motif, o = {}) {
 }
 /** Plain-weave silk / cotton with slubs. */
 export function plainCloth(seed, base, o = {}) {
-  const S = 256; const c = canvas(S, S), g = c.getContext('2d');
+  const S = 256; const c = canvas(S, S), g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = base; g.fillRect(0, 0, S, S); mottle(g, S, S, seed, o.mottle ?? 0.08, [3, 7, 17]);
   fibres(g, S, S, seed + 1, 300, o.fibre || '#ffffff', 10, 0.06);
   g.save(); g.globalAlpha = 0.06; g.strokeStyle = '#000'; for (let y = 0; y < S; y += 2) { g.beginPath(); g.moveTo(0, y); g.lineTo(S, y); g.stroke(); }
@@ -658,7 +658,7 @@ export function plainCloth(seed, base, o = {}) {
 }
 /** Embroidered valance band (帐檐) / pillow end panels. */
 export function embroidery(seed = 71) {
-  const W = 1024, H = 256; const c = canvas(W, H), g = c.getContext('2d'); const r = rng(seed);
+  const W = 1024, H = 256; const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
   g.fillStyle = '#1f2b3d'; g.fillRect(0, 0, W, H); mottle(g, W, H, seed, 0.06);
   g.fillStyle = '#b48a46'; g.fillRect(0, 10, W, 6); g.fillRect(0, H - 40, W, 5);
   // scrolling vine with peonies
@@ -682,7 +682,7 @@ export function embroidery(seed = 71) {
 
 /** Blue-and-white porcelain wrap (u around 0..1, v up). */
 export function blueWhite(seed = 81, o = {}) {
-  const W = 1024, H = 512; const c = canvas(W, H), g = c.getContext('2d'); const r = rng(seed);
+  const W = 1024, H = 512; const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
   g.fillStyle = '#eef0ec'; g.fillRect(0, 0, W, H);
   mottle(g, W, H, seed, 0.03);
   const cobalt = (a) => `rgba(32,52,118,${a})`;
@@ -712,7 +712,7 @@ export const col = (hex) => new THREE.Color(hex);
 
 /** Lantern silk: ivory silk with an ink orchid / bamboo sprig (backlit at night -> silhouette). */
 export function lanternSilk(seed = 91) {
-  const W = 512, H = 512; const c = canvas(W, H), g = c.getContext('2d'); const r = rng(seed);
+  const W = 512, H = 512; const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
   g.fillStyle = '#efe4c8'; g.fillRect(0, 0, W, H); mottle(g, W, H, seed, 0.06); fibres(g, W, H, seed + 1, 400, '#c9b88f', 14, 0.06);
   // orchid leaves sweeping from the lower left + two blooms
   g.save(); g.strokeStyle = 'rgba(40,38,32,0.75)'; g.lineCap = 'round';
@@ -734,7 +734,7 @@ export function lanternSilk(seed = 91) {
 }
 /** Aged bronze mirror face: polished golden bronze with tarnish blooms and a darker rim. */
 export function mirrorFace(seed = 95) {
-  const S = 256; const c = canvas(S, S), g = c.getContext('2d'); const r = rng(seed);
+  const S = 256; const c = canvas(S, S), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
   const grd = g.createRadialGradient(S * 0.45, S * 0.42, 0, S / 2, S / 2, S * 0.5);
   grd.addColorStop(0, '#d6c08e'); grd.addColorStop(0.7, '#b39a68'); grd.addColorStop(1, '#6e5a3a');
   g.fillStyle = grd; g.fillRect(0, 0, S, S);
@@ -752,8 +752,8 @@ export function mirrorFace(seed = 95) {
  */
 export function gauzeWeave(seed = 131) {
   const S = 512, N = 96, pitch = S / N; const r = rng(seed);
-  const ca = canvas(S, S), ga = ca.getContext('2d');
-  const cc = canvas(S, S), gc = cc.getContext('2d');
+  const ca = canvas(S, S), ga = ca.getContext('2d', { willReadFrequently: true });
+  const cc = canvas(S, S), gc = cc.getContext('2d', { willReadFrequently: true });
   ga.fillStyle = '#000'; ga.fillRect(0, 0, S, S);
   gc.fillStyle = '#e4dfcd'; gc.fillRect(0, 0, S, S);
   ga.globalCompositeOperation = 'lighten';
@@ -789,7 +789,7 @@ export function gauzeWeave(seed = 131) {
  * 1024 x 768 px for two pages of ~0.17 x 0.255 m; u 0..0.5 = left page, 0.5..1 = right page.
  */
 export function openBookSpread(seed = 141) {
-  const W = 1024, H = 768; const c = canvas(W, H), g = c.getContext('2d'); const r = rng(seed);
+  const W = 1024, H = 768; const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
   g.fillStyle = '#e2d6b8'; g.fillRect(0, 0, W, H);
   mottle(g, W, H, seed, 0.1); fibres(g, W, H, seed + 1, 700, '#a89068', 16, 0.06);
   speckle(g, W, H, seed + 2, 60, '#8a6a40', 2.2, 0.12);           // foxing
@@ -841,7 +841,7 @@ export function openBookSpread(seed = 141) {
  *  in low relief (pine on a rock, a scholar, distant peaks, cloud bands) cut into the darker fibrous flesh, with
  *  light catching the raised rims, an incised poem column, and hand-polish on the upper rim. u around, v up. */
 export function bambooCarving(seed = 61) {
-  const W = 1024, H = 400; const c = canvas(W, H), g = c.getContext('2d'); const r = rng(seed);
+  const W = 1024, H = 400; const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
   const grd = g.createLinearGradient(0, 0, 0, H);
   grd.addColorStop(0, '#8a5a2e'); grd.addColorStop(0.18, '#a2703c'); grd.addColorStop(1, '#93622f');
   g.fillStyle = grd; g.fillRect(0, 0, W, H);
@@ -892,7 +892,7 @@ export function bambooCarving(seed = 61) {
  */
 export function feltTex(seed = 151) {
   const W = 1024, H = 640;
-  const c = canvas(W, H), g = c.getContext('2d'); const r = rng(seed);
+  const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
   g.fillStyle = '#6e6962'; g.fillRect(0, 0, W, H);
   mottle(g, W, H, seed, 0.16, [3, 7, 17, 41]);
   fibres(g, W, H, seed + 1, 7000, '#77716a', 9, 0.13);
@@ -946,7 +946,7 @@ export function feltTex(seed = 151) {
  */
 export function practiceSheets(seed = 161) {
   const SW = 1024, SH = 1385, W = SW * 2, H = SH;
-  const c = canvas(W, H), g = c.getContext('2d'); const r = rng(seed);
+  const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
   for (let s = 0; s < 2; s++) {
     g.save(); g.translate(s * SW, 0);
     g.fillStyle = s ? '#e9e1cf' : '#ece6d8'; g.fillRect(0, 0, SW, SH);
@@ -1031,10 +1031,10 @@ export function practiceSheets(seed = 161) {
  */
 export function qinghua(seed = 83, o = {}) {
   const W = 2048, H = 1024, circ = o.circ ?? 1.26; const pxm = W / circ;
-  const c = canvas(W, H), g = c.getContext('2d'); const r = rng(seed);
+  const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); const r = rng(seed);
   g.fillStyle = '#e4ebec'; g.fillRect(0, 0, W, H);
   mottle(g, W, H, seed, 0.03);
-  const L = canvas(W, H), q = L.getContext('2d');
+  const L = canvas(W, H), q = L.getContext('2d', { willReadFrequently: true });
   const cob = (a) => `rgba(24,40,108,${a})`;
   const wrap = (fn) => { for (const dx of [-W, 0, W]) { q.save(); q.translate(dx, 0); fn(); q.restore(); } };
   const bandCanvas = (hm) => { const b = canvas(W, Math.max(8, Math.round(hm * pxm))); return b; };
@@ -1061,7 +1061,7 @@ export function qinghua(seed = 83, o = {}) {
     p.beginPath(); p.ellipse(x, y + s * 0.05, s * 0.22, s * 0.13, 0, 0, Math.PI * 2); p.fillStyle = cob(0.85); p.fill();
   };
   for (const [v0, v1, hm, kind] of o.bands || []) {
-    const b = bandCanvas(hm), p = b.getContext('2d'), bh = b.height;
+    const b = bandCanvas(hm), p = b.getContext('2d', { willReadFrequently: true }), bh = b.height;
     p.lineCap = 'round'; p.lineJoin = 'round';
     if (kind === 'scroll') {
       const k = o.blooms ?? 5, A = bh * 0.17;

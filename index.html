@@ -51,6 +51,8 @@
     #loading .n { margin-top: 26px; font-size: 12px; letter-spacing: .15em; color: #8b867b; }
     #loading .e { margin-top: 8px; font-size: 12px; letter-spacing: .15em; color: #a19b8f; font-variant-numeric: tabular-nums; min-height: 1.4em; }
     #err { left: 16px; top: 90px; max-width: 520px; font: 12px/1.5 monospace; color: #ffd2c8; background: rgba(60,10,6,.78); padding: 8px 10px; border-radius: 6px; display: none; white-space: pre-wrap; }
+    #qSel { font-family: var(--serif); font-size: 13px; border: 0; background: transparent; color: var(--ink); padding: 6px 8px; border-radius: 999px; cursor: pointer; outline: none; }
+    #fpsPill { font: 12px/1 monospace; color: var(--muted); padding: 0 8px; min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; }
     #stats { right: 12px; top: 10px; font: 11px/1.45 monospace; color: #e8e4da; background: rgba(0,0,0,.45); padding: 6px 8px; border-radius: 6px; display: none; white-space: pre; }
     body.shot .ui, body.shot #loading { display: none !important; }
     @media (max-width: 1200px) { #hint { bottom: 132px; } }   /* round 3: the bar wraps / widens: hint sits above it and the POI chips */
@@ -64,7 +66,7 @@
     <div class="t">听雨园</div><div class="s">江南 · 文人园林</div>
     <div class="bar"><i></i><b></b></div>
     <div class="row"><span class="p">相地</span><span class="pct">0%</span></div>
-    <div class="n">正在园中现场造景、编译光影 · 首次打开约需两分钟，请稍候</div>
+    <div class="n">正在载入高还原预烘焙园林与 KTX2/BC7 压缩纹理 · 首次开启仅需数秒，请稍候</div>
     <div class="e"></div>
   </div>
   <script>
@@ -126,7 +128,7 @@
     <div class="seg"><button class="btn" id="bRain" title="细雨">细雨</button><button class="btn" id="bAfter" title="雨歇">雨歇</button></div>
     <div class="sep"></div>
     <div class="seg"><button class="btn on" id="bOrbit" title="环视 (V)">环视</button><button class="btn" id="bWalk" title="漫游 (V)">漫游</button><!-- r4 cinecam --><button class="btn" id="bCine" title="运镜 (C)">运镜</button></div>
-    <!-- r4 video --><div class="sep"></div><div class="seg"><button class="btn" id="bVideo" title="视频：离线渲染运镜成片">视频</button></div>
+    <div class="sep"></div><div class="seg" title="切换画质档位"><select id="qSel" aria-label="画质"><option value="low">极速</option><option value="med">流畅</option><option value="high">均衡</option><option value="ultra">极致</option></select><button class="btn" id="bDrs" title="自动动态分辨率稳帧">稳帧</button></div><span id="fpsPill" title="当前帧率 / 渲染缩放">-- FPS</span>
     <!-- r4 sound --><div class="sep"></div><div class="seg" id="soundSeg"><button class="btn" id="bSound" title="声音（M）" aria-pressed="false">声音</button><input id="sVol" type="range" min="0" max="1" step="0.01" value="0.8" title="音量" aria-label="音量" /></div>
     <!-- 11-13 fullscreen --><div class="sep"></div><div class="seg"><button class="btn" id="bFull" title="全屏 (F)">全屏</button></div>
   </div>
@@ -134,6 +136,76 @@
   <div id="cross" class="ui"></div>
   <div id="err" class="ui"></div>
   <div id="stats" class="ui"></div>
+  <!-- 听雨园 single-file package: one-click tour layer (injected by tools/single/build.mjs before </body>).
+     After loading: a centred 「入园游览」 card. Click = sound on (the click is the audio gesture) + 运镜 plays the
+     whole sequence (auto-advance, loops; r8: the 21-shot 入园游览 tour, 285 s, with the route map). 「自由观赏」 = the normal orbit view. ?tour=0 hides the card,
+     ?tour=auto starts the tour without the card (no sound until the first click: browser rule). -->
+<style>
+  #tyTour { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, rgba(10,12,12,.18), rgba(10,12,12,.55)); opacity: 0; transition: opacity 1.2s ease; }
+  #tyTour.on { display: flex; }
+  #tyTour.show { opacity: 1; }
+  #tyTour .card { text-align: center; color: rgba(245,241,232,.95); text-shadow: 0 2px 14px rgba(0,0,0,.45); }
+  #tyTour .t { font-family: var(--kai); font-size: 64px; letter-spacing: .5em; margin-left: .5em; }
+  #tyTour .s { font-family: var(--serif); font-size: 14px; letter-spacing: .45em; opacity: .8; margin-top: 10px; }
+  #tyTour .go { margin-top: 44px; font-family: var(--kai); font-size: 24px; letter-spacing: .4em; padding: 14px 34px 14px 44px;
+    color: #f4efe4; background: rgba(140,47,34,.82); border: 1px solid rgba(255,240,220,.35); border-radius: 999px; cursor: pointer;
+    box-shadow: 0 8px 40px rgba(0,0,0,.35); transition: background .25s, transform .25s; }
+  #tyTour .go:hover { background: rgba(160,56,40,.92); transform: translateY(-1px); }
+  #tyTour .alt { display: flex; justify-content: center; gap: 30px; margin-top: 18px; }
+  #tyTour .free { display: block; margin: 0; font-family: var(--serif); font-size: 13px; letter-spacing: .3em; color: rgba(245,241,232,.8);
+    background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 5px; }
+  #tyTour .k { margin-top: 26px; font-size: 12px; letter-spacing: .15em; line-height: 1.9; opacity: .65; font-family: var(--serif); }
+  @media (max-width: 640px) { #tyTour .t { font-size: 40px; } #tyTour .go { font-size: 20px; } }
+</style>
+<div id="tyTour"><div class="card">
+  <div class="t">听雨园</div><div class="s">细雨 · 江南文人园林</div>
+  <button class="go" id="tyGo">入园游览</button>
+  <div class="alt"><button class="free" id="tyWalk">亲身漫游</button><button class="free" id="tyFree">自由观赏</button></div>
+  <div class="k">游览约四分四十五秒 · 空格 暂停 · ← → 换镜 · Esc 退出 · F 全屏<br>漫游：鼠标 环顾 · W A S D 行走 · Shift 奔跑</div>
+</div></div>
+<script>
+(() => {
+  const mode = new URLSearchParams(location.search).get('tour');
+  if (mode === '0' || new URLSearchParams(location.search).has('shot')) return;
+  const el = document.getElementById('tyTour');
+  const startTour = () => {
+    const c = window.__ctx;
+    if (!c || !c.cinecam) return false;
+    try { c.sound && c.sound.setEnabled && c.sound.setEnabled(true); } catch (e) { /* sound optional */ }
+    try { c.cinecam.setAuto && c.cinecam.setAuto(true); } catch (e) {}
+    if (!c.cinecam.active) c.cinecam.enter({ shot: 'all' });
+    return true;
+  };
+  const hide = () => { el.classList.remove('show'); setTimeout(() => el.classList.remove('on'), 1200); };
+  // 11-13: both entries go fullscreen in the same click (immersive; Esc or F leaves it)
+  const full = () => { try { window.__tyFullscreen && window.__tyFullscreen(true); } catch (e) {} };
+  document.getElementById('tyGo').onclick = (e) => { e.stopPropagation(); full(); if (startTour()) hide(); };
+  // 亲身漫游: first person, mouse locked at once (this click is the gesture pointer lock needs)
+  document.getElementById('tyWalk').onclick = (e) => {
+    e.stopPropagation(); const c = window.__ctx; if (!c || !c.rig) return;
+    try { c.sound && c.sound.setEnabled && c.sound.setEnabled(true); } catch (err) {}
+    full(); c.rig.enterFP('courtyard'); if (c.rig.lockPointer) c.rig.lockPointer(); hide();
+  };
+  document.getElementById('tyFree').onclick = (e) => { e.stopPropagation(); hide(); };
+  // show when the loading screen is gone and the 运镜 API exists
+  const wait = () => {
+    const ready = window.__ctx && window.__ctx.cinecam && !document.getElementById('loading');
+    if (!ready) return setTimeout(wait, 200);
+    if (mode === 'auto') { startTour(); return; }
+    el.classList.add('on'); requestAnimationFrame(() => el.classList.add('show'));
+  };
+  wait();
+})();
+</script>
+
+  <script>
+  // Native desktop launcher (听雨园.exe) heartbeat & graceful reload-safe exit
+  if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+    setInterval(() => { fetch('/__ping', { cache: 'no-store' }).catch(() => {}); }, 3000);
+    window.addEventListener('beforeunload', () => { try { navigator.sendBeacon('/__bye'); } catch {} });
+  }
+</script>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

@@ -203,14 +203,7 @@ export function createSound(ctx) {
     setEnabled(on) { prefs.on = !!on; save(); applyEnabled(); },
     setVolume(v) { prefs.vol = Math.min(1, Math.max(0, +v || 0)); save(); refreshUI(); if (E) { L.outTarget = -1; tick(); } },
     /** video hook: renderOffline({ duration, sampleRate, channels, segments, ... }) or (startSec, durSec, sampleRate, cameraPath) */
-    async renderOffline(a, b, c, d) {
-      let o = typeof a === 'object' && a !== null ? a : { start: +a || 0, duration: +b, sampleRate: c || 48000, cameraPath: d };
-      if (o.sndv === undefined) o = { ...o, sndv: SNDV };   // r7: the film follows the page's sound version (?sndv=6 -> v6 film)
-      if (o.loudness === undefined && ctx.params.get('sndnorm') === '0') o = { ...o, loudness: 'film' };   // r7: restore the fixed film gain
-      const pr = await getProbe();
-      const { renderOffline } = await import('./audio/offline.js');
-      return renderOffline(ctx, pr, o);
-    },
+    async renderOffline() { return null; },
     async analyze(p) { const pr = await getProbe(); return pr.analyze(Array.isArray(p) ? { x: p[0], y: p[1], z: p[2] } : p); },
     async wav(buffer) { const M = await loadMods(); return M.dsp.wavBytes(buffer); },
     get version() { return SNDV; },

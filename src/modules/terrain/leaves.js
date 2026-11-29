@@ -86,7 +86,7 @@ const TYPES = [
   { s: 'ellip', c: ['#4a3523', '#2c1f13'], L: 0.06, g: 'any' },
 ];
 
-function paintAtlas(size = 1024) {
+export function paintAtlas(size = 1024) {
   const cv = document.createElement('canvas'); cv.width = cv.height = size;
   const g = cv.getContext('2d');
   const C = size / 4;

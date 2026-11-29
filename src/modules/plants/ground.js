@@ -1335,7 +1335,10 @@ export async function buildGround(ctx, root, S) {
   // ---------------------------------------------------------------- meshes
   let nInst = 0;
   for (const k of Object.keys(tpl)) tpl[k].forEach((geo, i) => {
-    const list = L[k][i]; if (!list.length) return;
+    const rawList = L[k][i]; if (!rawList.length) return;
+    const _pd = ctx.quality?.plantDensity ?? 1.0;
+    const list = _pd < 0.99 ? rawList.filter((_, _idx) => (((_idx * 2654435761) >>> 0) / 4294967296) < _pd) : rawList;
+    if (!list.length) return;
     const m = instanced(geo.build(), mat, list, 'gc_' + k + i);
     m.userData.pmGroundRest = true;   // GROUND V3 (parity): instances rest on the ground -> re-seated on the displaced PT surface
     const shoreKind = k === 'grass' || k === 'acorus';

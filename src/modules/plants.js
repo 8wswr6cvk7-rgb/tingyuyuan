@@ -132,6 +132,7 @@ export async function build(ctx, root) {
   {
     const L = PL_LOD.plLod.value, prm = ctx.params;
     if (prm.get('plThin') === '0') L.w = 0;
+    if (ctx.quality?.id === 'low') { L.y = 14; L.z = 0.2; } else if (ctx.quality?.id === 'med') { L.y = 10; L.z = 0.25; }
     if (prm.has('plP0') && Number.isFinite(+prm.get('plP0'))) L.y = +prm.get('plP0');
     if (prm.has('plFmin') && Number.isFinite(+prm.get('plFmin'))) L.z = +prm.get('plFmin');
     const db = new THREE.Vector2();
@@ -198,7 +199,7 @@ export async function build(ctx, root) {
 async function renderHeightMaps(ctx, terrainNames, rockNames, dressedRe, yld = async () => {}) {
   const { renderer, scene, layout } = ctx;
   const G = layout.GARDEN, minX = G.minX - 2, minZ = G.minZ - 2, sizeX = G.maxX - G.minX + 4, sizeZ = G.maxZ - G.minZ + 4;
-  const PX = 0.05, W = Math.round(sizeX / PX), H = Math.round(sizeZ / PX);
+  const PX = ctx.quality?.plantHmPx ?? 0.05, W = Math.round(sizeX / PX), H = Math.round(sizeZ / PX);
   const mat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     vertexShader: 'varying float vY; void main(){ vec4 p = vec4(position,1.0);\n#ifdef USE_INSTANCING\n p = instanceMatrix * p;\n#endif\n vec4 wp = modelMatrix * p; vY = wp.y; gl_Position = projectionMatrix * viewMatrix * wp; }',

@@ -2,7 +2,7 @@
 // One fragment shader, several bark "types". Rendered once into mip-mapped render targets.
 // Texture tile = 0.6 m around (U) x 1.2 m along the stem (V), 768 x 1536 px  (~0.78 mm / px).
 import * as THREE from 'three';
-import { mtBarkOptions, genBarkTextures } from './barkgen.js';
+import { fetchJSON, loadKTX2 } from '../../core/baked.js';
 
 export const BARK_TYPES = { fissured: 0, fine: 1, plated: 2, smooth: 3, mottled: 4, gnarled: 5, strips: 6, willow: 7, warty: 8 };
 export const BARK_TILE = { u: 0.6, v: 1.2 };
@@ -358,6 +358,22 @@ const DEPTH = { 0: 0.02, 7: 0.024, 1: 0.016, 2: 0.05, 3: 0.005, 4: 0.004, 5: 0.0
  */
 export async function buildBarkTextures(renderer, names, { w = 768, h = 1536, precompile = null, yieldFn = null, gpuIdle = null } = {}) {
   const t0 = performance.now();
+  const manifest = await fetchJSON('./baked/trees/bark_manifest.json');
+  if (manifest) {
+    const out = {};
+    await Promise.all(names.map(async (name) => {
+      const [map, normalMap, ormMap] = await Promise.all([
+        loadKTX2(renderer, `./baked/trees/bark_${name}__map.ktx2`, { srgb: true, anisotropy: 8 }),
+        loadKTX2(renderer, `./baked/trees/bark_${name}__normalMap.ktx2`, { srgb: false, anisotropy: 8 }),
+        loadKTX2(renderer, `./baked/trees/bark_${name}__ormMap.ktx2`, { srgb: false, anisotropy: 8 }),
+      ]);
+      map.name = `bark_${name}_map`; normalMap.name = `bark_${name}_normalMap`; ormMap.name = `bark_${name}_ormMap`;
+      out[name] = { map, normalMap, ormMap };
+    }));
+    out._ms = performance.now() - t0; out._compileMs = 0;
+    console.log(`[trees] loaded ${names.length} pre-baked KTX2/BC7 bark sets in ${Math.round(out._ms)} ms`);
+    return out;
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
@@ -417,8 +433,7 @@ export async function buildBarkTextures(renderer, names, { w = 768, h = 1536, pr
   for (const q of Object.values(quads)) q.material.dispose();
   dmat.dispose(); geo.dispose();
   // r7 s3 matint (M3): ?mtbark=1 replaces the maps of the types that have a generator family (trees/barkgen.js); off = unchanged
-  const mtb = mtBarkOptions();
-  if (mtb) { try { await genBarkTextures(renderer, out, mtb, { yieldFn }); } catch (e) { console.warn('[trees] mt bark failed', e); } }
+
   out._ms = performance.now() - t0; out._compileMs = tCompile;
   return out;
 }

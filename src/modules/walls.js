@@ -8,6 +8,7 @@ import { buildRuns } from './walls/runs.js';
 import { buildOpenings } from './walls/openings.js';
 import { buildPavilion } from './walls/pavilion.js';
 import { buildBorrowed } from './walls/borrowed.js';
+import { loadGeoPack } from '../core/baked.js';
 import { buildLantern, buildBracket, buildStoneLantern } from './walls/lantern.js';
 
 /** Ridge-top height functions (world). */
@@ -166,6 +167,72 @@ export async function build(ctx, root) {
   }
   // r5 (arch#16): moon-gate threshold for the brick crease dirt / scuff term
   { const g = openings.find((q) => q.id === 'moonGate'); if (g) M.gateU.value.set(g.loc.A[0] + g.loc.d[0] * g.sc, g.loc.A[1] + g.loc.d[1] * g.sc, g.yT, g.R + 0.15); }
+  const wGeo = ctx.params?.get('nobake') === '1' ? null : await loadGeoPack('./baked/geo/walls.bin.gz');
+  if (wGeo) {
+    const { THREE } = ctx;
+    const tW0 = performance.now();
+    const matMap = {
+      plaster: M.plaster, lattice: M.lattice, plinth: M.plinth, dressed: M.dressed, corbel: M.corbel,
+      tileV: M.tileV, tileFar: M.tileFar, granite: M.granite, bluestone: M.bluestone, signs: M.signs,
+      woodFrame: M.woodFrame, woodExt: M.woodExt, floor: M.floor, wangzhuan: M.wangzhuan, glow: M.glow,
+    };
+    for (const item of (wGeo.meta.main || [])) {
+      const g = wGeo.geos[item.name]; const mt = matMap[item.key];
+      if (!g || !mt) continue;
+      const m = new THREE.Mesh(g, mt); m.name = item.name; root.add(m);
+      if (item.key === 'tileV') ctx.tag(m, { noCastShadow: true });
+    }
+    for (const item of (wGeo.meta.borrowed || [])) {
+      const g = wGeo.geos[item.name]; const mt = matMap[item.mkey];
+      if (!g || !mt) continue;
+      const m = new THREE.Mesh(g, mt); m.name = item.name; m.matrixAutoUpdate = false; m.updateMatrix();
+      root.add(m);
+      ctx.tag(m, { noCastShadow: true, noPointShadow: true, noRainOcc: true, noAO: true, ...(item.isPagoda ? {} : { noReflect: true }) });
+    }
+    for (let i = 0; i < (wGeo.meta.walkCount || 0); i++) {
+      if (wGeo.geos['walk_' + i]) ctx.collision.addWalkable(new THREE.Mesh(wGeo.geos['walk_' + i]));
+    }
+    for (let i = 0; i < (wGeo.meta.obstCount || 0); i++) {
+      if (wGeo.geos['obst_' + i]) ctx.collision.addObstacle(new THREE.Mesh(wGeo.geos['obst_' + i]));
+    }
+    for (const b of (wGeo.meta.boxes || [])) ctx.collision.addBox(b[0], b[1]);
+    for (const c of (wGeo.meta.cylinders || [])) ctx.collision.addCylinder(c[0], c[1], c[2], c[3], c[4]);
+    for (const e of (wGeo.meta.eaves || [])) {
+      ctx.addEaveLine(e.pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])), e.opts);
+    }
+    // Live lanterns & door hand-wear zones (<10ms)
+    const warm = 0xffa45a;
+    const WP = layout.WALL_PAVILION;
+    const pcx = (WP.minX + WP.maxX) / 2, pcz = (WP.minZ + WP.maxZ) / 2;
+    buildLantern(ctx, root, M, { name: 'walls_lantern_pine', hang: [pcx, 3.05, pcz], drop: 0.45, R: 0.15, H: 0.34, glow: 0.75,
+      light: { color: warm, intensity: 2.6, distance: 6, decay: 2, flicker: 0.18, name: 'tingsong_lantern' } });
+    for (const o of openings) {
+      if (o.id === 'moonGate') {
+        const s = o.sc - 1.78, off = -0.19, L = o.loc;
+        const w0 = [L.A[0] + L.d[0] * s + L.n[0] * off, L.A[1] + L.d[1] * s + L.n[1] * off];
+        const hook = [w0[0] - L.n[0] * 0.56, o.g + 2.78, w0[1] - L.n[1] * 0.56];
+        buildLantern(ctx, root, M, { name: 'walls_lantern_moongate', hang: hook, drop: 0.16, R: 0.13, H: 0.3, phase: 1.7, glow: 0.42,
+          light: { color: warm, intensity: 0.9, distance: 4.5, decay: 2, flicker: 0.16, castShadow: false, sourceRadius: 0.13, name: 'moongate_lantern' } });
+      } else if (o.id === 'door') {
+        const s = o.sc + 1.95, off = 0.19, L = o.loc;
+        const w0 = [L.A[0] + L.d[0] * s + L.n[0] * off, L.A[1] + L.d[1] * s + L.n[1] * off];
+        const hook = [w0[0] + L.n[0] * 0.54, o.g + 2.62, w0[1] + L.n[1] * 0.54];
+        buildLantern(ctx, root, M, { name: 'walls_lantern_door', hang: hook, drop: 0.14, R: 0.12, H: 0.28, phase: 3.1, glow: 0.42,
+          light: { color: warm, intensity: 0.85, distance: 4.2, decay: 2, flicker: 0.16, sourceRadius: 0.12, name: 'gardendoor_lantern' } });
+        if (!ctx.params.has('wallsNoHands')) {
+          const P = (ss, y, of) => [L.A[0] + L.d[0] * ss + L.n[0] * of, y, L.A[1] + L.d[1] * ss + L.n[1] * of];
+          M.woodExt.userData.handZones = [
+            { c: P(o.sc - 0.11, o.g + 1.03, 0.16), r: 0.22, k: 1.0, tone: 0.5 },
+            { c: P(o.sc + 0.11, o.g + 1.03, 0.16), r: 0.22, k: 1.0, tone: 0.5 },
+            { c: P(o.sc, o.g + 1.15, 0.15), r: 0.34, k: 0.8, tone: 0.74 },
+            { c: P(o.sc, o.g + 1.1, -0.12), r: 0.34, k: 0.8, tone: 0.74 },
+          ];
+        }
+      }
+    }
+    console.log(`[walls] loaded pre-baked static geo (${(wGeo.meta.main||[]).length} wall + ${(wGeo.meta.borrowed||[]).length} borrowed meshes) in ${Math.round(performance.now() - tW0)} ms`);
+    return;
+  }
   const res = buildRuns(ctx, B, runs, openings); lap('runs'); await Y();
   for (const ep of res.eaves) ctx.addEaveLine(ep, { rate: 0.06, source: 'walls_coping' });
   const op = await buildOpenings(ctx, B, M, openings); lap('openings');

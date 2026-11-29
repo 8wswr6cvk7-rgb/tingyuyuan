@@ -585,13 +585,13 @@ export async function buildBamboo(ctx, root, S) {
     return zoneGeo[zi];
   };
 
-  const useCards = ctx.params?.get?.('plcards') === '1';          // A/B: the round-5 painted spray cards
+  const useCards = ctx.params?.has?.('plcards') ? ctx.params.get('plcards') === '1' : !(ctx.quality?.trueLeaves ?? true);
   const tpl = [], rF = S.rand('bambooFar');   // r6: templates on their own stream (placement no longer depends on them)
   for (const P of TEMPLATES) { tpl.push(culmTemplate(rF, A, P, { cards: useCards })); if (tpl.length % 4 === 0) await (S.yield ? S.yield() : null); }
   await (S.yield ? S.yield() : null);
   // near-path twins (own rng stream, the stage-A placement sequence is untouched): sprays below 4.6 m are lod 0
   const rT = S.rand('bambooTrue');
-  const useTrue = ctx.params?.get?.('pltrue') !== '0';
+  const useTrue = ctx.params?.has?.('pltrue') ? ctx.params.get('pltrue') !== '0' : (ctx.quality?.trueLeaves ?? true);
   const tplT = useTrue ? [] : null;
   if (useTrue) for (const P of TEMPLATES) { tplT.push(culmTemplate(rT, A, P, { trueBelow: useCards ? 4.6 : 3.4, cards: useCards })); if (tplT.length % 3 === 0) await (S.yield ? S.yield() : null); }
   S.stats.bambooTpl = { far: tpl.reduce((a, t) => a + t.leavesT.count, 0), near: tplT ? tplT.reduce((a, t) => a + t.leavesT.count, 0) : 0 };

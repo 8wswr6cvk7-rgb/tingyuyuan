@@ -20,7 +20,7 @@ function tex(c, srgb = true, repeat = true) {
  *  1.92 m x 1.92 m (8 bricks x 20 courses) so the repeat does not read as a grid. Leak stains / soot come from the
  *  module's vertex colours (weatherColors 'wz'). */
 export function wangZhuanTexture() {
-  const S = 2048, c = canvas(S, S), g = c.getContext('2d'), r = rngf(91);
+  const S = 2048, c = canvas(S, S), g = c.getContext('2d', { willReadFrequently: true }), r = rngf(91);
   const M = 1.92, px = S / M;
   const bw = 0.24 * px, bh = 0.096 * px;
   g.fillStyle = 'rgb(176,170,156)'; g.fillRect(0, 0, S, S);              // lime bed showing in the joints
@@ -59,7 +59,7 @@ export function wangZhuanTexture() {
  */
 export function plaqueTextures(o) {
   const W = 1024, H = Math.round(W * o.h / o.w);
-  const c = canvas(W, H), g = c.getContext('2d'), r = rngf(o.seed || 7);
+  const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }), r = rngf(o.seed || 7);
   // weathered lacquer ground with wood grain showing through
   g.fillStyle = o.ground || '#2e2119'; g.fillRect(0, 0, W, H);
   for (let i = 0; i < 260; i++) {
@@ -84,7 +84,7 @@ export function plaqueTextures(o) {
   const n = chars.length;
   const cell = (W - 220) / n;
   const fs = Math.min(cell * 0.92, H * 0.74);
-  const mask = canvas(W, H), mg = mask.getContext('2d');
+  const mask = canvas(W, H), mg = mask.getContext('2d', { willReadFrequently: true });
   mg.fillStyle = '#000'; mg.fillRect(0, 0, W, H);
   const rots = chars.map(() => (r() - 0.5) * 0.03), jy = chars.map(() => (r() - 0.5) * H * 0.02);
   const drawText = (ctx2, color, dx = 0, dy = 0) => {
@@ -98,7 +98,7 @@ export function plaqueTextures(o) {
   // incised shadow edge, then paint — brush texture: the paint layer gets dry-brush (飞白) streaks along the
   // stroke direction and ink-density jitter so the characters read as written, not typeset
   drawText(g, 'rgba(0,0,0,0.65)', 3, 4);
-  const ink = canvas(W, H), ig = ink.getContext('2d');
+  const ink = canvas(W, H), ig = ink.getContext('2d', { willReadFrequently: true });
   drawText(ig, o.ink || '#6d8a62');
   ig.globalCompositeOperation = 'destination-out';
   for (let i = 0; i < 900; i++) {
@@ -133,7 +133,7 @@ export function plaqueTextures(o) {
   for (let i = 0; i < d.length; i += 4) { const nn = (r() - 0.5) * 10; d[i] += nn; d[i + 1] += nn; d[i + 2] += nn; }
   g.putImageData(id, 0, 0);
   // bump: incised characters (dark = low)
-  const bump = canvas(W, H), bg = bump.getContext('2d');
+  const bump = canvas(W, H), bg = bump.getContext('2d', { willReadFrequently: true });
   bg.fillStyle = '#fff'; bg.fillRect(0, 0, W, H);
   bg.filter = 'blur(1.5px)';
   drawText(bg, '#000');
@@ -145,7 +145,7 @@ export function plaqueTextures(o) {
 
 /** silk for lanterns: ivory with fibre, darker aged rims, faint painted orchid on alternate panels */
 export function silkTexture(seed = 3) {
-  const W = 256, H = 256, c = canvas(W, H), g = c.getContext('2d'), r = rngf(seed);
+  const W = 256, H = 256, c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }), r = rngf(seed);
   g.fillStyle = '#efe0bf'; g.fillRect(0, 0, W, H);
   for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '255,245,220' : '170,140,100'},${0.04 + r() * 0.05})`; g.fillRect(0, r() * H, W, 1); }
   for (let i = 0; i < 200; i++) { g.fillStyle = `rgba(150,120,80,${0.03 + r() * 0.04})`; g.fillRect(r() * W, 0, 1, H); }
@@ -165,7 +165,7 @@ export function silkTexture(seed = 3) {
 /** emissive map for lantern silk: the candle core glows (soft vertical + lateral falloff to the ribs and rims),
  *  painted orchids and fibres modulate it. UV: u across a panel 0..1, v bottom 0 .. top 1. */
 export function silkGlowTexture(seed = 5) {
-  const W = 256, H = 256, c = canvas(W, H), g = c.getContext('2d'), r = rngf(seed);
+  const W = 256, H = 256, c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }), r = rngf(seed);
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   // core: elongated soft ellipse slightly below the middle (flame height)
   const id = g.getImageData(0, 0, W, H), d = id.data;
@@ -191,7 +191,7 @@ export function silkGlowTexture(seed = 5) {
 
 /** velvety cushion moss: deep / yellow-green speckle with dark crevices (tiles every 0.25 m) */
 export function mossTexture(seed = 17) {
-  const S = 256, c = canvas(S, S), g = c.getContext('2d'), r = rngf(seed);
+  const S = 256, c = canvas(S, S), g = c.getContext('2d', { willReadFrequently: true }), r = rngf(seed);
   g.fillStyle = '#4a5a24'; g.fillRect(0, 0, S, S);
   for (let i = 0; i < 2600; i++) {
     const x = r() * S, y = r() * S, rad = 1 + r() * 3.5;
@@ -205,7 +205,7 @@ export function mossTexture(seed = 17) {
 }
 /** emissive map for window paper lit from inside: soft cloudy formation, brighter in the middle of a panel */
 export function paperGlowTexture(seed = 9) {
-  const S = 256, c = canvas(S, S), g = c.getContext('2d'), r = rngf(seed);
+  const S = 256, c = canvas(S, S), g = c.getContext('2d', { willReadFrequently: true }), r = rngf(seed);
   const gr = g.createRadialGradient(S / 2, S * 0.55, S * 0.05, S / 2, S * 0.5, S * 0.75);
   gr.addColorStop(0, '#fff6e6'); gr.addColorStop(1, '#8a7a66');
   g.fillStyle = gr; g.fillRect(0, 0, S, S);

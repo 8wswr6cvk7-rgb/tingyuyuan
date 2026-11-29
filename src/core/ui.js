@@ -1,6 +1,7 @@
 // HTML overlay: day/night, time slider, rain, view mode, POI chips, loading screen.
 import { POIS } from '../layout.js';
 import { shichen } from './env.js';
+import { switchQualityTier } from './quality.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (t) => { const h = Math.floor(t) % 24, m = Math.floor((t % 1) * 60); return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`; };
@@ -19,6 +20,14 @@ export class UI {
     $('bOrbit').onclick = () => rig.exitFP();
     $('bWalk').onclick = () => { rig.enterFP('courtyard'); rig.lockPointer?.(); };   // 11-13: mouse locked at once (FPS look)
     if ($('bCine')) $('bCine').onclick = () => ctx.cinecam?.toggle();   // r4 cinecam: 运镜 (C)
+    if ($('qSel') && ctx.quality) {
+      $('qSel').value = ctx.quality.id;
+      $('qSel').onchange = (e) => { e.target.blur(); switchQualityTier(e.target.value); };
+    }
+    if ($('bDrs') && ctx.drs) {
+      $('bDrs').classList.toggle('on', ctx.drs.enabled);
+      $('bDrs').onclick = () => { ctx.drs.enabled = !ctx.drs.enabled; $('bDrs').classList.toggle('on', ctx.drs.enabled); };
+    }
     // 11-13: one-click fullscreen (button 全屏 / key F); the button lights while fullscreen
     if ($('bFull')) {
       $('bFull').onclick = () => toggleFullscreen();
@@ -67,6 +76,12 @@ export class UI {
     $('bNight').classList.toggle('on', env.day < 0.5);
     $('bRain').classList.toggle('on', env.rainTarget > 0.05);
     $('bAfter').classList.toggle('on', env.rainTarget <= 0.05);
+    const fp = $('fpsPill');
+    if (fp && window.__stats) {
+      const f = Math.round(window.__stats.fps || 0);
+      const pr = this.ctx.drs ? this.ctx.drs.currentPr : (this.ctx.quality?.pr || 1);
+      fp.textContent = `${f} FPS${pr < 0.98 ? ' ' + Math.round(pr * 100) + '%' : ''}`;
+    }
     const s = $('stats');
     if (s.style.display === 'block' && window.__stats) {
       const st = window.__stats;

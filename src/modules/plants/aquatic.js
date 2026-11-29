@@ -786,7 +786,7 @@ export async function buildAquatic(ctx, root, S) {
   }
   // ---------------------------------------------------------------- water beads (ride their leaves: same wind weight & phase)
   if (S.extraBeads && S.extraBeads.length) for (const q of S.extraBeads) beads.push(q);   // r3: banana leaf beads
-  if (beads.length) {
+  if (beads.length && (ctx.quality?.trueLeaves ?? true)) {
     const sph = new THREE.SphereGeometry(1, 12, 8);
     const Pp = sph.attributes.position, Nn = sph.attributes.normal, I = sph.index.array;
     const uv = A.r.bead, u = (uv[0] + uv[2]) / 2, v = (uv[1] + uv[3]) / 2;

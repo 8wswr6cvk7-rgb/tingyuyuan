@@ -49,7 +49,7 @@ export class Lights {
     L.position.copy(p);
     L.name = o.name || 'lamp';
     L.castShadow = false;
-    const ms = o.shadowMapSize ?? 1024;
+    const ms = Math.min(o.shadowMapSize ?? 1024, this.ctx.quality?.lampShadowSize ?? 512);
     L.shadow.mapSize.set(ms, ms);
     L.shadow.camera.near = 0.08; L.shadow.camera.far = (o.distance ?? 9) + 2;
     L.shadow.bias = -0.0015; L.shadow.normalBias = 0.02; L.shadow.radius = 3;
@@ -129,11 +129,20 @@ export class Lights {
     return this.portals.length;
   }
 
-  /** Assign shadow slots (call after all modules built). */
+  /** Assign point-light and shadow slots by quality tier (all lantern emissives stay lit). */
   finalize() {
+    const maxLamps = this.ctx.quality?.maxPointLights ?? MAX_POINT_LIGHTS;
+    const maxShad = this.ctx.quality?.maxShadowLamps ?? MAX_SHADOW_LAMPS;
+    if (this.lamps.length > maxLamps) {
+      const ranked = this.lamps.slice().sort((a, b) => ((b.wantShadow ? 10 : 0) + b.priority + b.base * 0.05) - ((a.wantShadow ? 10 : 0) + a.priority + a.base * 0.05));
+      const keep = new Set(ranked.slice(0, maxLamps));
+      for (const r of this.lamps) {
+        if (!keep.has(r)) r.light.removeFromParent();
+      }
+      this.lamps = this.lamps.filter((r) => keep.has(r));
+    }
     const want = this.lamps.filter((r) => r.wantShadow).sort((a, b) => b.priority - a.priority);
-    want.forEach((r, i) => { r.light.castShadow = i < MAX_SHADOW_LAMPS; r.light.shadow.needsUpdate = true; r.refresh = 4; });
-    if (want.length > MAX_SHADOW_LAMPS) console.warn(`[lights] ${want.length} lamps want shadows; only ${MAX_SHADOW_LAMPS} granted`);
+    want.forEach((r, i) => { r.light.castShadow = i < maxShad; r.light.shadow.needsUpdate = true; r.refresh = 4; });
   }
 
   update(dt, env) {

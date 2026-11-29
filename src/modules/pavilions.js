@@ -175,7 +175,7 @@ export async function build(ctx, root) {
   const eStat = { ms: 0, tris: 0 };
   const prep = (key, geo) => {
     if (!ctx.params.has('pavnoweather')) weatherColors(key, geo);
-    if (!EDGE_KEYS.has(key) || !mats.edges || ctx.params.has('pavnoedge')) return geo;
+    if (!EDGE_KEYS.has(key) || !mats.edges || ctx.params.has('pavnoedge') || ctx.quality?.edge === false) return geo;
     const t0 = performance.now();
     const out = mats.edges(geo, { angle: 32 });
     eStat.ms += performance.now() - t0; eStat.tris += out.attributes.position.count / 3;

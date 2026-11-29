@@ -12,7 +12,7 @@ import { UI, loading, showError } from './core/ui.js';
 import { rng } from './core/util.js';
 import { loadFX, ALL_FX, DEFAULT_FX } from './core/fx/index.js';
 import { createCinecam } from './core/cinecam.js';   // r4 cinecam: 运镜 mode + shot API (ctx.cinecam)
-import { createVideo } from './core/video.js';       // r4 video: 视频 offline renderer (ctx.video)
+import { resolveQuality, createDRS } from './core/quality.js';
 import { createSound } from './core/audio.js';       // r4 sound: 声音 ambient sound + film track (ctx.sound)
 import { createWarmup, yieldTask, gpuIdle, precompile } from './core/warmup.js';   // r5: non-blocking shader / texture warm-up
 
@@ -40,8 +40,13 @@ const INTERIOR_ENV = 0.2;   // rooms see little open sky: scale sky IBL on inter
 // ------------------------------------------------------------------ renderer / scene
 installHeightFog();
 const container = document.getElementById('app');
-const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false, preserveDrawingBuffer: isShot });
-const PR = params.has('pr') ? parseFloat(params.get('pr')) : Math.min(window.devicePixelRatio || 1, 1.5);
+const _probeCanvas = document.createElement('canvas');
+const _probeGl = _probeCanvas.getContext('webgl2') || _probeCanvas.getContext('webgl');
+const Q = resolveQuality(params, _probeGl);
+try { _probeGl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch {}
+window.__quality = Q;
+const renderer = new THREE.WebGLRenderer({ antialias: Q.post === 'none', powerPreference: 'high-performance', stencil: false, preserveDrawingBuffer: isShot });
+const PR = Q.pr;
 renderer.setPixelRatio(PR);
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -58,7 +63,7 @@ const camera = new THREE.PerspectiveCamera(params.has('fov') ? parseFloat(params
 // ------------------------------------------------------------------ shared context
 const updaters = [];
 const ctx = {
-  THREE, renderer, scene, camera, layout, params, isShot,
+  THREE, renderer, scene, camera, layout, params, isShot, quality: Q,
   registry: { eaves: [], drips: [], noAO: [], interiors: [] },
   rand: rng,
   /** register per-frame callback fn(dt, time, env) */
@@ -160,9 +165,10 @@ function makeNoiseTexture(size = 256) {
 
 // ------------------------------------------------------------------ post
 let post = null;
-const usePost = params.get('post') !== '0';
+const usePost = params.has('post') ? params.get('post') !== '0' : Q.post !== 'none';
 function makePost() {
-  post = usePost ? createPost(ctx, { width: innerWidth, height: innerHeight, samples: 4, ao: params.get('ao') !== '0' }) : null;
+  const useAo = params.has('ao') ? params.get('ao') !== '0' : Q.ao;
+  post = usePost ? createPost(ctx, { width: innerWidth, height: innerHeight, samples: Q.samples, ao: useAo, aoSamples: Q.aoSamples, pdSamples: Q.pdSamples, lite: Q.post === 'lite' && !useAo }) : null;
 }
 makePost();
 ctx.post = post;
@@ -174,7 +180,7 @@ addEventListener('resize', () => {
 });
 
 // ------------------------------------------------------------------ modules
-const MODULE_FILES = import.meta.glob('./modules/*.js');
+const MODULE_FILES = import.meta.glob(['./modules/*.js', '!./modules/matboard.js']);
 const report = { modules: {}, errors: [], load: loadLog };
 window.__report = report;
 ctx.report = report;
@@ -184,7 +190,7 @@ async function loadModules() {
   let t0 = performance.now();
   // cinematic FX layer (core/fx): ?fx=all | ?fx=a,b | ?fx=none
   const fxParam = params.get('fx');
-  const fxNames = fxParam === null ? DEFAULT_FX : fxParam === 'all' ? ALL_FX : fxParam === 'none' ? [] : fxParam.split(',').filter(Boolean);
+  const fxNames = (fxParam === null ? Q.fx : fxParam === 'all' ? ALL_FX : fxParam === 'none' ? [] : fxParam.split(',').filter(Boolean)).filter((n) => n !== 'photomode');
   ctx.fx = post ? await loadFX(ctx, post, fxNames) : await loadFX(ctx, { insertPass() {}, slots: {} }, []);
   if (post) { post.hooks.beforePrepass.push((r) => ctx.fx.beforePrepass(r)); post.hooks.afterPrepass.push((r) => ctx.fx.afterPrepass(r)); }
   report.modules._fxCreate = { ms: Math.round(performance.now() - t0), fx: fxNames };
@@ -274,10 +280,11 @@ function interiorVariant(m) {
   if (m.userData.isInteriorVariant) return m;
   let v = interiorCache.get(m.uuid);
   if (!v) {
-    v = m.clone();
+    const _ud = m.userData; m.userData = {};
+    try { v = m.clone(); } finally { m.userData = _ud; }
     v.onBeforeCompile = m.onBeforeCompile; v.customProgramCacheKey = m.customProgramCacheKey;
     v.envMapIntensity = (m.envMapIntensity ?? 1) * INTERIOR_ENV;
-    v.userData = { ...m.userData, isInteriorVariant: true };
+    v.userData = { ..._ud, isInteriorVariant: true };
     // the FX chainPatch key Set must not be shared with the source material (a later chainPatch would skip one)
     if (m.userData._fxKeys) v.userData._fxKeys = new Set(m.userData._fxKeys);
     if (m.clearcoat) v.clearcoat = m.clearcoat * 0.6;
@@ -357,6 +364,7 @@ function frame() {
     return;
   }
   stepFrame(dt);
+  ctx.drs?.update(dt);
   ctx.ui?.update(dt);
   frames++; fpsAcc += dt; fpsN++;
   if (fpsAcc > 0.5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
@@ -378,7 +386,7 @@ async function start() {
   }
   // r4 cinecam: the 运镜 mode and its shot API (also in ?shot=1 pages: the video mode samples it offline)
   try { ctx.cinecam = createCinecam(ctx); } catch (e) { console.error('[cinecam] init failed', e); report.errors.push('cinecam: ' + (e.stack || e)); }
-  try { ctx.video = createVideo(ctx); } catch (e) { console.error('[video] init failed', e); report.errors.push('video: ' + (e.stack || e)); }   // r4 video
+  ctx.drs = createDRS(ctx, Q);
   try { ctx.sound = createSound(ctx); } catch (e) { console.error('[sound] init failed', e); report.errors.push('sound: ' + (e.stack || e)); }   // r4 sound
   ctx.env.update(0, true);
   if (!isShot) ctx.ui = new UI(ctx);
@@ -446,7 +454,7 @@ async function start() {
     setTimeout(() => { renderer.renderBufferDirect = orig; }, 20000);
   }
   requestAnimationFrame(frame);
-  const warm = parseInt(params.get('frames') || '24', 10);
+  const warm = parseInt(params.get('frames') || '8', 10);
   await new Promise((res) => { const w = () => (frames >= Math.min(warm, 8) ? res() : requestAnimationFrame(w)); w(); });
   loading.done();
   report.modules._firstFrames = { ms: Math.round(performance.now() - t0) };

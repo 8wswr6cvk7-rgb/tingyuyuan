@@ -2,7 +2,8 @@
 export const meta = { name: 'terrain', label: '相地筑基', order: 10 };
 
 import { bakeTerrainTextures } from './terrain/bake.js';
-import { mtOptions } from './terrain/matpack.js';
+const mtOptions = () => null;
+import { loadGeoPack } from '../core/baked.js';
 import { buildTerrainMeshes, makeGroundMaterial, buildTerrainProxy, ScalarGrid, TILE } from './terrain/ground.js';
 import { MeshBuilder, addStone } from './terrain/geom.js';
 import { makeStoneMaterial } from './terrain/stone.js';
@@ -11,7 +12,7 @@ import { prepareCourt, buildCourt, COURT } from './terrain/court.js';
 import { makeMosaicMaterial } from './terrain/mosaic.js';
 import { buildBridges, prepareBridges } from './terrain/bridges.js';
 import { buildLanes, LANE } from './terrain/outer.js';
-import { TopRaster, buildLeaves } from './terrain/leaves.js';
+import { TopRaster, buildLeaves, paintAtlas } from './terrain/leaves.js';
 import { buildStoneLanterns, STONE_LANTERNS } from './terrain/lantern.js';
 import { makeTrodden, buildMarginTexture } from './terrain/wear.js';
 import { buildShoreRevetment } from './terrain/shore.js';
@@ -64,6 +65,92 @@ export async function build(ctx, root) {
   if (ctx.params.has('tbake')) debugBake(ctx, root, tex);
   if (ctx.params.has('tlayout')) debugLayout(ctx, root, heightFn);
 
+  // Fast path: load pre-baked static terrain, paving, mosaic, walkables, margin & tiered leaf litter
+  const tGeoPack = ctx.params?.get('nobake') === '1' ? null : await loadGeoPack('./baked/geo/terrain.bin.gz');
+  if (tGeoPack) {
+    const tG0 = performance.now();
+    const groundMat = makeGroundMaterial(ctx, tex);
+    if (tGeoPack.blobs.margin && tGeoPack.meta.margin) {
+      const mm = tGeoPack.meta.margin;
+      const mTex = new THREE.DataTexture(tGeoPack.blobs.margin, mm.w, mm.h, THREE.RGBAFormat);
+      mTex.minFilter = THREE.LinearFilter; mTex.magFilter = THREE.LinearFilter; mTex.needsUpdate = true;
+      groundMat.userData.terrainUniforms.tMargin.value = mTex;
+      groundMat.userData.terrainUniforms.uMarginB.value.fromArray(mm.bounds);
+    }
+    for (const [k, tags] of [['terrain_fine', { noPointShadow: true }], ['terrain_near', { noCastShadow: true, noPointShadow: true }], ['terrain_far', { noShadow: true, noPointShadow: true, noReflect: true }]]) {
+      if (!tGeoPack.geos[k]) continue;
+      const m = new THREE.Mesh(tGeoPack.geos[k], groundMat); m.name = k; ctx.tag(m, tags); root.add(m);
+    }
+    const MAT_SPECS = {
+      blue: ['stone_bluestone', { mossiness: 1.0, lichen: 0.8, polish: 0.75, slabVar: 0.12 }],
+      granite: ['stone_granite', { mossiness: 0.7, lichen: 1.0, polish: 0.85, slabVar: 0.08 }],
+      graniteLow: ['stone_granite', { name: 'granite_low', mossiness: 0.5, lichen: 0.6, polish: 0.85, slabVar: 0.08, wet: true, porosity: 0.65, wetRough: 0.12, topDark: 0.6, topRough: 0.22, puddles: true, puddleAmount: 0.6, pudBias: 0.6, pools: [COURT.landingPool, COURT.terracePool] }],
+      step: ['stone_granite', { name: 'step', mossiness: 1.35, lichen: 0.45, polish: 0.92, cleft: 1.0 }],
+      yellow: ['stone_yellow', { mossiness: 1.1, lichen: 1.2, polish: 0.9, cleft: 1.0, tool: 0.0 }],
+      brick: ['brick_grey', { name: 'brick_paver', mossiness: 0.12, lichen: 0.2, polish: 0.9, joint: 1.0, slabVar: 0.1 }],
+      lane: ['stone_granite', { name: 'lane', mossiness: 1.5, lichen: 0.7, polish: 0.7 }],
+    };
+    const mats = {};
+    const matFor = (k) => { const kk = k === 'shore' ? 'granite' : k; return (mats[kk] ??= makeStoneMaterial(ctx, MAT_SPECS[kk][0], tex, MAT_SPECS[kk][1])); };
+    for (const k of (tGeoPack.meta.paving || [])) {
+      if (k === 'shore' && ctx.quality?.id === 'low') continue;
+      const g = tGeoPack.geos['paving_' + k]; if (!g) continue;
+      const m = new THREE.Mesh(g, matFor(k)); m.name = 'paving_' + k; root.add(m);
+      ctx.tag(m, { noPointShadow: true, ...(ctx.quality?.trueLeaves === false ? { noCastShadow: true, noReflect: true } : {}) });
+      if (k === 'lane') ctx.tag(m, { noCastShadow: true, noReflect: true });
+      else if (k === 'shore') ctx.tag(m, { noCastShadow: true });
+      else if (k === 'yellow') ctx.tag(m, { terrainFeature: true });
+    }
+    const stripMat = makeMosaicMaterial(ctx, tex, 'strip', { pattern: 'haitang', motif: 0.43, mossy: 1.2 });
+    for (const sn of (tGeoPack.meta.strips || [])) {
+      if (!tGeoPack.geos[sn]) continue;
+      const m = new THREE.Mesh(tGeoPack.geos[sn], stripMat); m.name = sn; ctx.tag(m, { noCastShadow: true, noPointShadow: true }); root.add(m);
+    }
+    if (tGeoPack.geos.court_mosaic) {
+      const mosaicMat = makeMosaicMaterial(ctx, tex, 'court', { origin: COURT.origin, pitch: COURT.pitch, stripW: COURT.stripW, motif: COURT.motif, walk: COURT.walk, walkW: COURT.walkW, pools: COURT.pools });
+      const m = new THREE.Mesh(tGeoPack.geos.court_mosaic, mosaicMat); m.name = 'court_mosaic'; ctx.tag(m, { noCastShadow: true, noPointShadow: true }); root.add(m);
+    }
+    for (let i = 0; i < (tGeoPack.meta.walkCount || 0); i++) {
+      if (tGeoPack.geos['walk_' + i]) ctx.collision.addWalkable(new THREE.Mesh(tGeoPack.geos['walk_' + i]));
+    }
+    for (let i = 0; i < (tGeoPack.meta.obstCount || 0); i++) {
+      if (tGeoPack.geos['obst_' + i]) ctx.collision.addObstacle(new THREE.Mesh(tGeoPack.geos['obst_' + i]));
+    }
+    for (const b of (tGeoPack.meta.boxes || [])) ctx.collision.addBox(b[0], b[1]);
+    for (const c of (tGeoPack.meta.cylinders || [])) ctx.collision.addCylinder(c[0], c[1], c[2], c[3], c[4]);
+    // Live stone lanterns (5 tiny lamps, <5ms)
+    const lmb = { granite: new MeshBuilder(), blue: new MeshBuilder(), yellow: new MeshBuilder(), brick: new MeshBuilder() };
+    buildStoneLanterns(ctx, root, { mb: lmb, gh: heightFn, rand: rng });
+    for (const [k, b] of Object.entries(lmb)) { const g = b.build(); if (g) { const m = new THREE.Mesh(g, matFor(k)); m.name = 'lantern_stone_' + k; ctx.tag(m, { noPointShadow: true }); root.add(m); } }
+    ctx.registry.stoneLanterns = STONE_LANTERNS.map((l) => ({ id: l.id, x: l.pos[0], z: l.pos[1], r: 0.3 }));
+    // Tiered ground leaf litter from baked matrices
+    if (tGeoPack.geos.leaves_geo && tGeoPack.blobs.leaves_mat && tGeoPack.meta.leaves?.count) {
+      const fullN = tGeoPack.meta.leaves.count;
+      const wantN = Math.max(100, Math.round(fullN * (ctx.quality?.litterScale ?? 1.0)));
+      const gL = tGeoPack.geos.leaves_geo;
+      if (tGeoPack.blobs.leaves_cell) gL.setAttribute('aCell', new THREE.InstancedBufferAttribute(tGeoPack.blobs.leaves_cell.subarray(0, wantN * 2), 2));
+      const mapL = paintAtlas();
+      const matL = new THREE.MeshStandardMaterial({ map: mapL, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.62, metalness: 0, name: 'terrain_leaves' });
+      matL.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nattribute vec2 aCell;')
+          .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = ( mapTransform * vec3( uv * 0.25 + aCell, 1.0 ) ).xy;\n#endif');
+      };
+      matL.customProgramCacheKey = () => 'terrainLeaves1';
+      try { ctx.mats.applyWetness(matL, { exposure: 'auto', puddles: false, porosity: 0.3, wetRough: 0.16 }); } catch {}
+      const im = new THREE.InstancedMesh(gL, matL, wantN);
+      im.instanceMatrix.array.set(tGeoPack.blobs.leaves_mat.subarray(0, wantN * 16));
+      im.instanceMatrix.needsUpdate = true;
+      if (tGeoPack.blobs.leaves_col) {
+        im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(tGeoPack.blobs.leaves_col.subarray(0, wantN * 3)), 3);
+      }
+      im.name = 'terrain_leaf_litter'; im.frustumCulled = false;
+      ctx.tag(im, { noCastShadow: true, noPointShadow: true, noAO: true, noReflect: true, noRainOcc: true });
+      root.add(im);
+    }
+    console.log(`[terrain] loaded pre-baked static geo in ${Math.round(performance.now() - tG0)} ms`);
+    return;
+  }
   // ---------------------------------------------------------------- masks
   const smPaths = layout.PATHS.map((p) => ({ ...p, sm: p.pts.length > 2 ? smoothPolyline(p.pts, 5, false) : p.pts }));
   const shoreGrid = new ScalarGrid(TILE.minX, TILE.maxX, TILE.minZ, TILE.maxZ, 0.25, (x, z) => clamp(layout.shoreDistance(x, z), -4, 8));

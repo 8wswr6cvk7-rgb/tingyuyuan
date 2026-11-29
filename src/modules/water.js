@@ -391,14 +391,14 @@ export async function build(ctx, root) {
   const catalog = createCatalog(ctx);
   const OUTSIDE = { minX: layout.GARDEN.minX - 0.6, maxX: layout.GARDEN.maxX + 0.6, minZ: layout.GARDEN.minZ - 0.6, maxZ: layout.GARDEN.maxZ + 0.6, maxY: 12.0 };
   const pondRefl = createPlanarReflector(ctx, catalog, {
-    planeY: WY, scale: 1.0, samples: 4, name: 'water.pondReflection', fogScale: 0.7,   // full res: no blocky mosaics at 1-6 m (r3)
+    planeY: WY, scale: ctx.quality?.pondReflScale ?? 0.5, samples: ctx.quality?.pondReflSamples ?? 0, name: 'water.pondReflection', fogScale: 0.7,   // full res: no blocky mosaics at 1-6 m (r3)
     belowMargin: 0.08, interiorMinR: 2.0, minPixels: 2.5, instMaxR: 0.3, interiorSkipRoots: SIDE_ROOMS,
     // reflected rays that clear the 4 m garden walls run far above the low town roofs beyond them;
     // only tall borrowed landmarks (pagoda, big trees) can appear in the pond
     outside: OUTSIDE,
   });
   const groundRefl = createPlanarReflector(ctx, catalog, {
-    planeY: GY, scale: GROUND_SCALE, samples: 4, name: 'water.groundReflection', fogScale: 0.85,
+    planeY: GY, scale: ctx.quality?.groundReflScale || GROUND_SCALE, samples: ctx.quality?.pondReflSamples ?? 0, name: 'water.groundReflection', fogScale: 0.85,
     belowMargin: 0.3, interiorMinR: 2.0, minPixels: 4, instMaxR: 0.75, interiorSkipRoots: SIDE_ROOMS,
     // the borrowed town beyond the 4 m garden walls only shows in puddles at grazing angles: skip it
     // (tall landmarks -- pagoda, big trees -- stay)
@@ -553,7 +553,7 @@ export async function build(ctx, root) {
 
   // ---------------------------------------------------------------- per frame
   const slopeAt = () => [0, 0];
-  const usePond = !P.has('nopondrefl'), useGround = !P.has('nogroundrefl');
+  const usePond = P.has('nopondrefl') ? false : (ctx.quality?.pondRefl ?? true), useGround = P.has('nogroundrefl') ? false : (ctx.quality?.groundRefl ?? false);
   const throttle = P.get('waterthrottle') !== '0';
   const G = layout.GARDEN;
   const camPos = new THREE.Vector3(), camQ = new THREE.Quaternion();

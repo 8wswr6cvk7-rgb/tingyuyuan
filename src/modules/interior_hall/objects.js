@@ -38,13 +38,11 @@ export const TAIHU = {
 };
 export async function prebuildTaihu() {
   try {
-    const { createPool } = await import('../rockery/pool.js');
-    const pool = createPool(2);
-    const ps = pool.runAll([{ job: { kind: 'taihu', spec: { lod: 0, ...TAIHU.rock } }, cost: 2 }, { job: { kind: 'taihu', spec: { lod: 0, ...TAIHU.penjing } }, cost: 1 }]);
-    const [rock, penjing] = await Promise.all(ps);
-    pool.dispose();
+    const { runJob } = await import('../rockery/shapes.js');
+    const rock = runJob({ kind: 'taihu', spec: { lod: 0, ...TAIHU.rock, res: 28 } });
+    const penjing = runJob({ kind: 'taihu', spec: { lod: 0, ...TAIHU.penjing, res: 26 } });
     return { rock, penjing };
-  } catch (e) { console.warn('[interior_hall] rock workers failed, generating locally', e); return null; }
+  } catch (e) { console.warn('[interior_hall] rock gen failed', e); return null; }
 }
 
 /** Part adder: local transform, then wear baked in object-local coords, then placed by base. */

@@ -54,7 +54,7 @@ function gtaoComp(grid, x, y, z) {
 const NO_BR = [0, 0, 0, -1];
 export function branchOf(st) {
   if (!st) return NO_BR;
-  if (st._br) return st._br;
+  if (Array.isArray(st._br)) return st._br;
   let a = st;
   while (a && a.lvl > 2) a = a.parent;
   if (a && a.isLeader && a.lvl === 1 && a.parent && a.parent.lvl === 0) a = null;   // trunk leader = trunk

@@ -3,6 +3,7 @@
 //   color  (sRGB RGBA: leaf clusters, coverage-preserving alpha mips)
 //   normal (linear RGB: per-leaf tangent normal xy + translucency in B)
 import * as THREE from 'three';
+import { fetchJSON, loadWebPTexture } from '../../core/baked.js';
 import { paintStrip, paintBlades, ATLAS_SIZE, STRIP_H, N_STRIPS, CELLS, cellUV, BLADE, BLADE_SPECIES } from './atlas_paint.js';
 export { CELLS, cellUV, BLADE, BLADE_SPECIES };
 
@@ -40,6 +41,16 @@ function viaWorkers() {
 
 export async function buildLeafAtlas() {
   const t0 = performance.now();
+  const meta = await fetchJSON('./baked/trees/leaf_meta.json');
+  if (meta) {
+    const [color, normal] = await Promise.all([
+      loadWebPTexture('./baked/trees/leaf_color.webp', { srgb: true, anisotropy: 8, flipY: false }),
+      loadWebPTexture('./baked/trees/leaf_normal.webp', { srgb: false, anisotropy: 8, flipY: false }),
+    ]);
+    color.name = 'trees_leafAtlas'; normal.name = 'trees_leafNormal';
+    console.log(`[trees] loaded pre-baked ${meta.w}x${meta.h} leaf atlas in ${Math.round(performance.now() - t0)} ms`);
+    return { color, normal, coverage: meta.coverage, ms: performance.now() - t0, workerMs: [0], paintMs: [0], cellMs: {} };
+  }
   const results = await viaWorkers();
   const nLevels = Math.min(...results.map((r) => r.levels.length));
   const colorMips = [], normalMips = [];
@@ -77,8 +88,18 @@ export async function buildLeafAtlas() {
  * Returns { color, normal (DataTextures), cells: { key: [cell x4 variants] }, twig: cell, W, H, ms }
  * cell: { idx, x0, y0, ox, oy, Lpx, hw:[4] } (px) -> uv origin / scale for the instance attributes.
  */
-export function buildBladeAtlas() {
+export async function buildBladeAtlas() {
   const t0 = performance.now();
+  const meta = await fetchJSON('./baked/trees/leaf_meta.json');
+  if (meta?.blade) {
+    const b = meta.blade;
+    const [color, normal] = await Promise.all([
+      loadWebPTexture('./baked/trees/blade_color.webp', { srgb: true, anisotropy: 8, flipY: false }),
+      loadWebPTexture('./baked/trees/blade_normal.webp', { srgb: false, anisotropy: 8, flipY: false }),
+    ]);
+    color.name = 'trees_bladeAtlas'; normal.name = 'trees_bladeNormal';
+    return { color, normal, cells: b.cells, twig: b.twig, W: b.W, H: b.H, ms: performance.now() - t0, paintMs: 0 };
+  }
   return new Promise((resolve) => {
     let done = false, w = null;
     const finish = (out) => {

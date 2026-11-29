@@ -19,7 +19,13 @@ import { JUNCTION_ON, JUNCTION_GLSL, JUNCTION_UNIFORMS } from '../contact/juncti
 // noise (no line). Wet fines between the crumbs are glossier than the crumb tops (per-component roughness).
 const CT_PARAMS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams('');
 // 11-05 CLIENT DECISION ('都按建议来'): DEFAULT ON; '=0' restores the old default (all off: ?ctfield=0&ctrock=0&ctrubble=0&ctapron=0&ctpavgy=0&ctpocket=0)
-export const CT_ON = CT_PARAMS.get('ctrock') !== '0';
+const _earlyQ = (() => {
+  try {
+    const q = (CT_PARAMS.get('q') || localStorage.getItem('tingyu.quality.v3') || '').toLowerCase();
+    return q || 'med';
+  } catch { return 'med'; }
+})();
+export const CT_ON = CT_PARAMS.has('ctrock') ? CT_PARAMS.get('ctrock') !== '0' : (_earlyQ === 'high' || _earlyQ === 'ultra');
 // single-file r1 (load time, 11-13): the 4-octave fbm loops run to a UNIFORM bound (uRkOct = 4), so the D3D compiler (FXC,
 // behind ANGLE) keeps ONE loop body per call site instead of unrolling 4 copies of the noise at each of the ~45 rkFbm /
 // rkFbmD sites. Same maths, same octaves: the picture is unchanged. The rock program's cold link went 55 s -> ~30 s (fxc
@@ -1179,7 +1185,7 @@ export function patchRock(mat, ctx, opts = {}) {
     uRkWaterY: { value: ctx.layout.WATER_Y },
     uRkP: { value: new THREE.Vector4(opts.moss ?? 1, opts.stain ?? 1, opts.bump ?? 1, opts.lichen ?? 1) },
     uRkQ: { value: new THREE.Vector4(opts.soften ?? 0, opts.libNormal ?? 0.5, opts.albedo ?? 1, opts.grainOff ?? 0) },
-    ...(RK_OCT_U ? { uRkOct: { value: 4 } } : {}),   // single-file r1: fbm octave count as a uniform (= 4, see RK_OCT)
+    ...(RK_OCT_U ? { uRkOct: { value: ctx.quality?.rockOctaves ?? 2 } } : {}),
     uRkMoss: { value: new THREE.Color(...(opts.mossColor || [0.05, 0.075, 0.018])) },
     uRkR: { value: new THREE.Vector4(opts.patina ?? 0.8, opts.biofilm ?? 1, opts.crevMoss ?? 0.8, opts.north ?? 1) },   // r3b: z crevice moss, w north-face growth
     uRkGround: { value: groundTexture(ctx) },

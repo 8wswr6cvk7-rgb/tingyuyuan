@@ -1114,7 +1114,8 @@ export async function buildShrubs(ctx, root, S) {
   await (S.yield ? S.yield() : null);
   // r6 far-LOD twins (own rng stream): same mound sizes, 5-vertex / 9-vertex leaves, no drops. ?plcards=1 = old cards
   const rf = S.rand('shrubsFar');
-  const TF = ctx.params?.get?.('plcards') === '1' ? null : {
+  const _plCards = ctx.params?.has?.('plcards') ? ctx.params.get('plcards') === '1' : !(ctx.quality?.trueLeaves ?? true);
+  const TF = _plCards ? null : {
     azalea: [azaleaTrueTpl(rf, A, { w: 0.55, h: 0.7, tips: 430, lobes: 3, lod: 1 }), azaleaTrueTpl(rf, A, { w: 0.4, h: 0.5, tips: 250, blooms: 3, lobes: 2, lod: 1 }), azaleaTrueTpl(rf, A, { w: 0.75, h: 0.85, tips: 620, blooms: 2, lobes: 4, lod: 1 }), azaleaTrueTpl(rf, A, { w: 0.6, h: 0.6, tips: 450, lobes: 3, lod: 1 })],
     nandina: [nandinaTrueTpl(rf, A, { h: 1.3, canes: 9, redP: 0.08, berryP: 0.4, lod: 1 }), nandinaTrueTpl(rf, A, { h: 0.95, canes: 6, redP: 0.15, berryP: 0.5, lod: 1 }), nandinaTrueTpl(rf, A, { h: 1.6, canes: 12, redP: 0.1, berryP: 0.35, lod: 1 })],
     mahonia: [mahoniaTrueTpl(rf, A, { h: 1.1, stems: 6, lod: 1 }), mahoniaTrueTpl(rf, A, { h: 1.4, stems: 8, lod: 1 })],
@@ -1150,7 +1151,7 @@ export async function buildShrubs(ctx, root, S) {
     const ti = sp === 'ruo' ? 0 : Math.floor(r() * T[sp].length);
     if (sp === 'ruo') { if (!RT.length || !BG) return false; BG.setPhase(x, z); BG.append(RT[Math.floor(r() * RT.length)], M, tint); }
     else if (SHEET.has(sp)) jobs.push([T[sp][ti], M.clone(), tint, x, z, true]);
-    else if (TT[sp] && nearPath(x, z) && ctx.params?.get?.('pltrue') !== '0') {
+    else if (TT[sp] && nearPath(x, z) && (ctx.params?.has?.('pltrue') ? ctx.params.get('pltrue') !== '0' : (ctx.quality?.trueLeaves ?? true))) {
       jobs.push([TT[sp][Math.min(ti, TT[sp].length - 1)], M.clone(), tint, x, z, true]);
       trueN[sp] = (trueN[sp] || 0) + 1;
     } else if (TF && TF[sp]) {          // r6: far crowns = the same modelled shrubs at the far leaf LOD (no cards)
