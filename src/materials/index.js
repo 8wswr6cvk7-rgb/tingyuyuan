@@ -204,11 +204,15 @@ export async function createMaterials(ctx) {
   const T0 = performance.now();
   const env = ctx.env.uniforms;
   const sky = createSkyVis(ctx);
-  const shared = { noise: { value: ctx.noiseTexture }, wetGlobal: { value: 1 }, waterY: ctx.layout?.WATER_Y ?? -0.55, sky };
+  const Q = ctx.quality || {};
+  const shared = {
+    noise: { value: ctx.noiseTexture }, wetGlobal: { value: 1 }, waterY: ctx.layout?.WATER_Y ?? -0.55, sky,
+    lodDist: { value: Q.shaderLodDist ?? 0 },
+    fastWet: !!(Q.zeroLossOpt && (Q.id === 'low' || Q.id === 'medium')),
+  };
   if (ctx.params?.has('matdry')) shared.wetGlobal.value = 0;
   if (ctx.params?.has('matdebug')) shared.debug = parseInt(ctx.params.get('matdebug'), 10) || 1;   // debug view: 1 wet/film/rough, 2 sky visibility   // debug: library wetness off (compare dry / wet)
   // r3 A/B switches: ?nopom=1 ?nodetail=1 ?nosss=1 ?nowear=1 (library entries only)
-  const Q = ctx.quality || {};
   const dbgOff = {
     pom: !!ctx.params?.has('nopom') || Q.pom === false,
     detail: !!ctx.params?.has('nodetail') || Q.detail === false,
@@ -248,7 +252,7 @@ export async function createMaterials(ctx) {
         const rep = e.uv === 'normalized' ? [1, 1] : [1 / e.scale[0], 1 / e.scale[1]];
         const out = { rts: [] };
         await Promise.all(Object.entries(bm.maps).map(async ([k, fn]) => {
-          out[k] = await loadKTX2(renderer, './baked/mats/' + fn, { srgb: k === 'map', repeat: rep, anisotropy: 8 });
+          out[k] = await loadKTX2(renderer, './baked/mats/' + fn, { srgb: k === 'map', repeat: rep, anisotropy: Q.aniso ?? 8 });
           out[k].name = e.name + ':' + k;
         }));
         if (out.orm) out.orm.userData.mlibHeight = !bm.auxAlpha;
@@ -301,6 +305,7 @@ export async function createMaterials(ctx) {
   const noSky = !!ctx.params?.has('noskyvis') || Q.skyVis === false;
   ctx.onUpdate?.(() => {
     if (!noSky) sky.tick();
+    if (Q.zeroLossOpt && Q.shaderLodDist > 0) shared.lodDist.value = Q.shaderLodDist * (ctx.lodScale || 1);
     if (!progsReleased) {
       progsReleased = true;
       for (const { rm } of byName.values()) rm.dispose();
@@ -491,6 +496,8 @@ export async function createMaterials(ctx) {
     edges: (geometry, opts) => computeEdges(geometry, opts),
     /** Round 4 de-perfection helpers (deterministic): see deperf.js. */
     deperf: { edges: computeEdges, jitter, sag, boxUV, chamferBox, jitterInstances, EDGE_PRESETS, GRIME_PRESETS, off: dbgOff },
+    /** Pre-drain sky-visibility 3D volume bake behind the loading screen (eliminates early-frame stalls). */
+    finishSkyVis() { if (noSky) return; let n = 0; while (!sky.done && n++ < 16) sky.tick(); },
     _debug: { wetGlobal: shared.wetGlobal, failed, get bakeMs() { return Math.round(bakeMs); }, compileMs: 0, get baked() { return Object.keys(texSets).length; }, get bakedNames() { return Object.keys(texSets); } },
   };
   lib._debug.compileMs = Math.round(T1 - T0);

@@ -8,13 +8,13 @@ const lerp = (a, b, t) => a + (b - a) * t;
 
 let _ts = 7;
 const _tr = () => { _ts = (_ts * 16807) % 2147483647; return _ts / 2147483647; };
-function tasselGeo(len = 0.22, r = 0.022) {
+function tasselGeo(len = 0.22, r = 0.022, scale = 1) {
   // r3: knot (lathe) + a FRINGE of individual silk strands (no more solid cylinder): a dense inner core bundle
   // keeps it from reading see-through; ~90 strands hang from the binding, splay slightly, kink and end at uneven
   // lengths, with a little twist. Merged into one geometry.
   const parts = [lathe([[0, 0], [0.006, -0.002], [0.012, -0.01], [0.012, -0.022], [0.008, -0.03], [0.007, -0.04], [r * 0.5, -0.046], [r * 0.52, -0.056], [0, -0.058]], 14)];
   parts.push(lathe([[0, -0.05], [r * 0.4, -0.052], [r * 0.5, -0.05 - len * 0.5], [r * 0.35, -0.05 - len * 0.92], [0, -0.05 - len * 0.95]], 12));   // core
-  const n = Math.round(60 + 30 * (r / 0.022));
+  const n = Math.max(12, Math.round((60 + 30 * (r / 0.022)) * scale));
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + _tr() * 0.3, rr = r * (0.42 + 0.12 * _tr());
     const L = len * (0.9 + 0.12 * _tr()), sp = r * (0.85 + 0.35 * _tr()), tw = 0.25 + 0.2 * _tr();
@@ -29,7 +29,7 @@ function tasselGeo(len = 0.22, r = 0.022) {
  * Palace lantern. cordLen from hook down to the crown top. Returns { group, lightPos (local), silkMeshes }.
  * mats: { frame, gilt, silk, tassel, cord }
  */
-export function palaceLantern(cordLen = 1.35) {
+export function palaceLantern(cordLen = 1.35, tasselScale = 1) {
   const b = new Builder();
   const y0 = -cordLen;                 // crown top
   const R6 = 0.215;                    // body circumradius (corner posts)
@@ -53,7 +53,7 @@ export function palaceLantern(cordLen = 1.35) {
     b.add('gilt', lathe([[0, 0.012], [0.009, 0.006], [0.01, -0.004], [0, -0.012]], 10), M(dx * (R6 + 0.13), y0 - 0.085, dz * (R6 + 0.13)));
     tipPts.push([dx * (R6 + 0.13), y0 - 0.095, dz * (R6 + 0.13)]);
   }
-  for (const [x, y, z] of tipPts) b.add('tassel', tasselGeo(0.2, 0.017), M(x, y, z));
+  for (const [x, y, z] of tipPts) b.add('tassel', tasselGeo(0.2, 0.017, tasselScale), M(x, y, z));
   // body: top rail, corner posts, waist rail, bottom rail
   const bodyTop = y0 - 0.127, bodyBot = y0 - 0.56;
   for (const yy of [bodyTop - 0.012, bodyBot + 0.012]) {
@@ -75,7 +75,7 @@ export function palaceLantern(cordLen = 1.35) {
   const skirt = new THREE.CylinderGeometry(R6 + 0.01, 0.1, 0.07, 6, 1); skirt.rotateY(Math.PI / 6);
   b.add('frame', skirt, M(0, bodyBot - 0.035, 0));
   b.add('gilt', lathe([[0, 0], [0.05, 0], [0.04, -0.03], [0.022, -0.05], [0.012, -0.07], [0, -0.075]], 16), M(0, bodyBot - 0.07, 0));
-  b.add('tassel', tasselGeo(0.24, 0.03), M(0, bodyBot - 0.14, 0));
+  b.add('tassel', tasselGeo(0.24, 0.03, tasselScale), M(0, bodyBot - 0.14, 0));
   // silk panels (6), uv: three designs repeated
   const silk = [];
   const sp = [], uvs = [], idx = [];
@@ -101,7 +101,7 @@ export function palaceLantern(cordLen = 1.35) {
 }
 
 /** Porch drum gauze lantern (纱灯). mats { lacquer, silk, tassel, cord, gilt } */
-export function drumLantern(mats, cordLen = 1.1) {
+export function drumLantern(mats, cordLen = 1.1, tasselScale = 1) {
   const g = new THREE.Group();
   const b = new Builder();
   const y0 = -cordLen;
@@ -129,7 +129,7 @@ export function drumLantern(mats, cordLen = 1.1) {
   // bottom cap + tassel
   b.add('lacquer', lathe([[0, -0.03], [0.04, -0.028], [0.15, -0.012], [0.165, -0.004], [0.165, 0.004], [0, 0.004]], 28, { sharp: [3] }), M(0, bot, 0));
   b.add('lacquer', lathe([[0, 0], [0.02, 0], [0.016, -0.02], [0, -0.03]], 12), M(0, bot - 0.028, 0));
-  b.add('tassel', tasselGeo(0.13, 0.02), M(0, bot - 0.055, 0));
+  b.add('tassel', tasselGeo(0.13, 0.02, tasselScale), M(0, bot - 0.055, 0));
   const lightPos = new THREE.Vector3(0, bot + 0.1, 0);   // the candle stands on the bottom plate: the cap shades the ceiling
   for (const key of b.keys()) {
     const geo = b.merged(key);

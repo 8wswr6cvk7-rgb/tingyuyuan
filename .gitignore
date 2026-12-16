@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist_portable/
 film/
 
 # Offline pre-baked binary assets & portable release artifacts

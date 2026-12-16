@@ -229,8 +229,9 @@ export async function build(ctx, root) {
   const lanternY = HALL.purlins[4].y - HALL.purlinDiameter / 2 + 0.03;
   const lanternZ = HALL.purlins[4].z;
   let lampLocal = null;
+  const tasselScale = ctx.quality?.tasselScale ?? 1;
   for (const sx of [-1, 1]) {
-    const L = LT.palaceLantern(lanternY - 2.72 - 0.705);
+    const L = LT.palaceLantern(lanternY - 2.72 - 0.705, tasselScale);
     const m = M(sx * 1.05, lanternY, lanternZ, sx * 0.12);
     if (!lampLocal) lampLocal = L.lightPos.clone().applyMatrix4(m).setX(0);
     // the shared lantern light stands for the flames INSIDE the lanterns: the silk must not also be lit by it from
@@ -317,7 +318,7 @@ export async function build(ctx, root) {
   // porch drum lanterns (outside, under the porch ceiling), sway very slightly
   const porchL = [];
   for (const sx of [-1, 1]) {
-    const L = LT.drumLantern({ lacquer: K.lacquerRed, silk: K.silkDrum, tassel: K.tassel, gilt: K.brass }, 1.12);
+    const L = LT.drumLantern({ lacquer: K.lacquerRed, silk: K.silkDrum, tassel: K.tassel, gilt: K.brass }, 1.12, tasselScale);
     L.group.position.set(sx * 1.55, 3.92, 3.86);
     L.group.rotation.y = sx * 0.4 + 0.1;
     porch.add(L.group); porchL.push({ g: L.group, ph: R() * 10, base: L.group.rotation.clone() });
@@ -363,21 +364,33 @@ export async function build(ctx, root) {
   // ================================================================ tags, collision
   ctx.markInterior(hall);
   if (ctx.quality?.trueLeaves === false) { hall.traverse((o) => { if (o.isMesh) ctx.tag(o, { noCastShadow: true, noReflect: true }); }); }
+  else if (ctx.quality?.pondReflLean) { hall.traverse((o) => { if (o.isMesh) ctx.tag(o, { noReflect: true }); }); }
   for (const bx of boxes) ctx.collision.addBox(bx.min, bx.max);
 
   // ================================================================ animation
   smoke.material.uniforms.uLampPos.value.copy(lampW);
+  const intLod = ctx.quality?.interiorLodDist || 0;
+  let hallVis = true;
   ctx.onUpdate((dt, t, env) => {
-    const on = smoothstep(0.08, 0.5, env.lamps);
-    for (const f of flames) {
-      const tt = t + f.ph;
-      const fl = 1 + 0.08 * Math.sin(tt * 11.3) * Math.sin(tt * 6.7 + 1.3) + 0.05 * noise.noise2(tt * 4.0, 3.3);
-      f.mesh.visible = on > 0.02;
-      f.mesh.scale.set(0.75 + 0.25 * on, (0.4 + 0.6 * on) * fl, 0.75 + 0.25 * on);
-      f.mesh.rotation.z = 0.06 * Math.sin(tt * 2.1); f.mesh.rotation.x = 0.05 * Math.sin(tt * 1.7 + 2.0);
+    if (intLod > 0 && ctx.registry.hjGlowDone !== false) {
+      const p = ctx.camera.position;
+      const d = Math.hypot(p.x - hx, p.y - (fy + 1.8), p.z - hz);
+      const lim = Math.max(12.5, intLod * (ctx.lodScale || 1));
+      if (hallVis && d > lim + 0.75) { hallVis = false; hall.visible = false; }
+      else if (!hallVis && d < lim - 0.75) { hallVis = true; hall.visible = true; }
     }
-    glowMat.opacity = 0.42 * on * (1 + 0.06 * Math.sin(t * 9.1) * Math.sin(t * 5.3));
-    for (const g of glows) g.visible = on > 0.02;
+    if (hallVis) {
+      const on = smoothstep(0.08, 0.5, env.lamps);
+      for (const f of flames) {
+        const tt = t + f.ph;
+        const fl = 1 + 0.08 * Math.sin(tt * 11.3) * Math.sin(tt * 6.7 + 1.3) + 0.05 * noise.noise2(tt * 4.0, 3.3);
+        f.mesh.visible = on > 0.02;
+        f.mesh.scale.set(0.75 + 0.25 * on, (0.4 + 0.6 * on) * fl, 0.75 + 0.25 * on);
+        f.mesh.rotation.z = 0.06 * Math.sin(tt * 2.1); f.mesh.rotation.x = 0.05 * Math.sin(tt * 1.7 + 2.0);
+      }
+      glowMat.opacity = 0.42 * on * (1 + 0.06 * Math.sin(t * 9.1) * Math.sin(t * 5.3));
+      for (const g of glows) g.visible = on > 0.02;
+    }
     const wind = env.uniforms.uWind.value;
     for (const p of porchL) {
       const k = 0.6 + 0.8 * wind.z * (0.6 + 0.4 * wind.w);

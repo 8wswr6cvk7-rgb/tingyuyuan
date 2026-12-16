@@ -16,6 +16,7 @@ import { buildWaterPavilion } from './pavilions/waterpavilion.js';
 import { buildCorridor } from './pavilions/corridor.js';
 import { Webs, cobwebMaterial } from './pavilions/cobweb.js';
 import { noise } from '../core/util.js';
+import { freeAfterUpload } from '../core/baked.js';
 
 const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 /** r4 lived-in traces baked into the vertex colours (world-space noise, positions are world coordinates):
@@ -204,7 +205,31 @@ export async function build(ctx, root) {
   }
   let nTiles = 0;
   for (const ts of sets) { if (!ts) continue; nTiles += ts.count; ts.flush(gt, M.tileM, T); await yieldStep(); }
-  ctx.tag(gt, { noPointShadow: true, noCastShadow: true });
+  ctx.tag(gt, { noPointShadow: true, noCastShadow: true, ...(ctx.quality?.pondReflLean ? { noReflect: true } : {}) });
+  if (ctx.quality?.zeroLossOpt) {
+    gt.traverse((o) => { if (o.isMesh && o.geometry) freeAfterUpload(o.geometry); });
+  }
+  if (ctx.quality?.roofLodDist > 0) {
+    const lodTiles = [];
+    gt.updateMatrixWorld(true);
+    for (const ch of gt.children) {
+      if (!ch.isMesh || !ch.geometry) continue;
+      if (!ch.geometry.boundingSphere) ch.geometry.computeBoundingSphere();
+      const bs = ch.geometry.boundingSphere;
+      lodTiles.push({ mesh: ch, cx: bs.center.x, cy: bs.center.y, cz: bs.center.z, r: bs.radius, vis: true });
+    }
+    if (lodTiles.length) {
+      ctx.onUpdate(() => {
+        const p = ctx.camera.position;
+        const base = ctx.quality.roofLodDist * (ctx.lodScale || 1);
+        for (const it of lodTiles) {
+          const d = Math.hypot(p.x - it.cx, p.y - it.cy, p.z - it.cz) - it.r;
+          if (it.vis && d > base + 1.0) { it.vis = false; it.mesh.visible = false; }
+          else if (!it.vis && d < base - 1.0) { it.vis = true; it.mesh.visible = true; }
+        }
+      });
+    }
+  }
   g.traverse((o) => {
     if (!o.isMesh || (o.name !== 'moss' && o.name !== 'paper')) return;
     o.userData.noPointShadow = true;

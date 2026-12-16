@@ -4,7 +4,22 @@ import * as THREE from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
 let _ktx2 = null;
+let _maxAniso = 8;
 const _manifestCache = new Map();
+
+export function setBakedAniso(n) { _maxAniso = Math.max(1, Math.min(16, n || 8)); }
+
+/** Release duplicate CPU-side typed arrays on pure-visual static BufferGeometry after GPU upload. */
+export function freeAfterUpload(geo) {
+  if (!geo || geo._freeHooked) return geo;
+  geo._freeHooked = true;
+  const drop = function () { this.array = null; };
+  for (const attr of Object.values(geo.attributes || {})) {
+    if (attr && !attr.isInterleavedBufferAttribute && !attr.onUploadCallback) attr.onUpload(drop);
+  }
+  if (geo.index && !geo.index.onUploadCallback) geo.index.onUpload(drop);
+  return geo;
+}
 
 export function getKTX2Loader(renderer) {
   if (!_ktx2) {
@@ -27,7 +42,7 @@ export async function loadKTX2(renderer, url, { srgb = false, repeat = null, ani
   const tex = await loader.loadAsync(url);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.anisotropy = Math.min(anisotropy, renderer.capabilities.getMaxAnisotropy());
+  tex.anisotropy = Math.min(anisotropy, _maxAniso, renderer.capabilities.getMaxAnisotropy());
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   if (repeat) tex.repeat.set(repeat[0], repeat[1]);
@@ -51,7 +66,7 @@ export async function loadWebPTexture(url, { srgb = false, anisotropy = 8, flipY
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = anisotropy;
+  tex.anisotropy = Math.min(anisotropy, _maxAniso);
   tex.needsUpdate = true;
   return tex;
 }

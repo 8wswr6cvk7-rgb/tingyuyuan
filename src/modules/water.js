@@ -390,9 +390,10 @@ export async function build(ctx, root) {
   const ripple = createRippleField(ctx, { size: 1024 });
   const catalog = createCatalog(ctx);
   const OUTSIDE = { minX: layout.GARDEN.minX - 0.6, maxX: layout.GARDEN.maxX + 0.6, minZ: layout.GARDEN.minZ - 0.6, maxZ: layout.GARDEN.maxZ + 0.6, maxY: 12.0 };
+  const pondLean = !!ctx.quality?.pondReflLean;
   const pondRefl = createPlanarReflector(ctx, catalog, {
     planeY: WY, scale: ctx.quality?.pondReflScale ?? 0.5, samples: ctx.quality?.pondReflSamples ?? 0, name: 'water.pondReflection', fogScale: 0.7,   // full res: no blocky mosaics at 1-6 m (r3)
-    belowMargin: 0.08, interiorMinR: 2.0, minPixels: 2.5, instMaxR: 0.3, interiorSkipRoots: SIDE_ROOMS,
+    belowMargin: 0.08, interiorMinR: 2.0, minPixels: pondLean ? 5.5 : 2.5, instMaxR: pondLean ? 0.55 : 0.3, interiorSkipRoots: SIDE_ROOMS, lean: pondLean,
     // reflected rays that clear the 4 m garden walls run far above the low town roofs beyond them;
     // only tall borrowed landmarks (pagoda, big trees) can appear in the pond
     outside: OUTSIDE,
@@ -573,6 +574,13 @@ export async function build(ctx, root) {
     const age = frameNo - st.last;
     const ang = THREE.MathUtils.radToDeg(Math.acos(Math.min(1, camDir.dot(st.dir))));
     const dp = camPos.distanceTo(st.pos);
+    if (ctx.quality?.zeroLossOpt) {
+      const baseEvery = ctx.quality.pondReflEvery ?? 3;
+      const stillEvery = ctx.quality.pondReflStillEvery ?? 8;
+      if (high ? (age >= 3 && (ang > 4.0 || dp > 0.04 * height)) : (age >= 2 && (ang > 1.8 || dp > 0.05))) return true;
+      const maxAge = stillFrames > 4 ? stillEvery : (high ? Math.max(baseEvery, 4) : baseEvery);
+      return age >= maxAge;
+    }
     if (high ? (age >= 2 && (ang > 3.0 || dp > 0.03 * height)) : (ang > 1.2 || dp > 0.03)) return true;
     const maxAge = high ? 3 : 2;
     return age > maxAge || (age === maxAge && (maxAge === 3 || (frameNo & 1) === st.phase));

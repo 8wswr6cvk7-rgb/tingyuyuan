@@ -13,6 +13,7 @@ import { rng } from './core/util.js';
 import { loadFX, ALL_FX, DEFAULT_FX } from './core/fx/index.js';
 import { createCinecam } from './core/cinecam.js';   // r4 cinecam: 运镜 mode + shot API (ctx.cinecam)
 import { resolveQuality, createDRS } from './core/quality.js';
+import { setBakedAniso } from './core/baked.js';
 import { createSound } from './core/audio.js';       // r4 sound: 声音 ambient sound + film track (ctx.sound)
 import { createWarmup, yieldTask, gpuIdle, precompile } from './core/warmup.js';   // r5: non-blocking shader / texture warm-up
 
@@ -43,6 +44,7 @@ const container = document.getElementById('app');
 const _probeCanvas = document.createElement('canvas');
 const _probeGl = _probeCanvas.getContext('webgl2') || _probeCanvas.getContext('webgl');
 const Q = resolveQuality(params, _probeGl);
+setBakedAniso(Q.aniso ?? 8);
 try { _probeGl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch {}
 window.__quality = Q;
 const renderer = new THREE.WebGLRenderer({ antialias: Q.post === 'none', powerPreference: 'high-performance', stencil: false, preserveDrawingBuffer: isShot });
@@ -351,7 +353,8 @@ function stepFrame(dt) {
 ctx.renderFrame = stepFrame;      // r4 video
 function frame() {
   timer.update();
-  const dt = Math.min(timer.getDelta(), 0.05);
+  const rawDt = timer.getDelta();
+  const dt = Math.min(rawDt, 0.05);
   const env = ctx.env;
   if (ctx.realtime.suspended) {   // offline render (photo mode) owns the GPU: only the kept FX hooks run
     for (const f of ctx.fx?.list || []) {
@@ -364,9 +367,9 @@ function frame() {
     return;
   }
   stepFrame(dt);
-  ctx.drs?.update(dt);
+  ctx.drs?.update(rawDt);
   ctx.ui?.update(dt);
-  frames++; fpsAcc += dt; fpsN++;
+  frames++; fpsAcc += rawDt; fpsN++;
   if (fpsAcc > 0.5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
   const i = renderer.info;
   window.__stats = { fps, calls: i.render.calls, triangles: i.render.triangles, geometries: i.memory.geometries, textures: i.memory.textures, programs: i.programs?.length, frames };
@@ -453,9 +456,20 @@ async function start() {
     };
     setTimeout(() => { renderer.renderBufferDirect = orig; }, 20000);
   }
+  if (Q.zeroLossOpt) {
+    try { ctx.mats?.finishSkyVis?.(); } catch (e) { console.warn('[core] skyvis pre-drain failed', e); }
+  }
   requestAnimationFrame(frame);
   const warm = parseInt(params.get('frames') || '8', 10);
-  await new Promise((res) => { const w = () => (frames >= Math.min(warm, 8) ? res() : requestAnimationFrame(w)); w(); });
+  await new Promise((res) => {
+    const minWarm = Math.min(warm, 8);
+    const w = () => {
+      const glowOk = !Q.zeroLossOpt || ctx.registry.hjGlowDone !== false || frames >= 24;
+      if (frames >= minWarm && glowOk) res();
+      else requestAnimationFrame(w);
+    };
+    w();
+  });
   loading.done();
   report.modules._firstFrames = { ms: Math.round(performance.now() - t0) };
   const waitReady = () => {

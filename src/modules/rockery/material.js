@@ -21,11 +21,11 @@ const CT_PARAMS = typeof location !== 'undefined' ? new URLSearchParams(location
 // 11-05 CLIENT DECISION ('都按建议来'): DEFAULT ON; '=0' restores the old default (all off: ?ctfield=0&ctrock=0&ctrubble=0&ctapron=0&ctpavgy=0&ctpocket=0)
 const _earlyQ = (() => {
   try {
-    const q = (CT_PARAMS.get('q') || localStorage.getItem('tingyu.quality.v3') || '').toLowerCase();
-    return q || 'med';
-  } catch { return 'med'; }
+    const raw = (CT_PARAMS.get('q') || localStorage.getItem('tingyu.quality.v4') || localStorage.getItem('tingyu.quality.v3') || '').toLowerCase();
+    return raw === 'med' ? 'medium' : raw === 'ultra' ? 'xhigh' : (raw || 'medium');
+  } catch { return 'medium'; }
 })();
-export const CT_ON = CT_PARAMS.has('ctrock') ? CT_PARAMS.get('ctrock') !== '0' : (_earlyQ === 'high' || _earlyQ === 'ultra');
+export const CT_ON = CT_PARAMS.has('ctrock') ? CT_PARAMS.get('ctrock') !== '0' : (_earlyQ === 'high' || _earlyQ === 'xhigh');
 // single-file r1 (load time, 11-13): the 4-octave fbm loops run to a UNIFORM bound (uRkOct = 4), so the D3D compiler (FXC,
 // behind ANGLE) keeps ONE loop body per call site instead of unrolling 4 copies of the noise at each of the ~45 rkFbm /
 // rkFbmD sites. Same maths, same octaves: the picture is unchanged. The rock program's cold link went 55 s -> ~30 s (fxc

@@ -15,6 +15,7 @@ import {
 } from './lib.js';
 import { makeAtlas, paintLeaf, SHAPES, twig, rgb, jit, mixc, leafPath, heightToNormal } from './tex.js';
 import { plantMaterial, prepMesh } from './mat.js';
+import { freeAfterUpload } from '../../core/baked.js';
 
 const dirAng = (dx, dy) => Math.atan2(-dx, dy);
 function inRect(c, h, x, y, w, hh, fn) {
@@ -1334,18 +1335,31 @@ export async function buildGround(ctx, root, S) {
 
   // ---------------------------------------------------------------- meshes
   let nInst = 0;
+  const gcMeshes = [];
   for (const k of Object.keys(tpl)) tpl[k].forEach((geo, i) => {
     const rawList = L[k][i]; if (!rawList.length) return;
     const _pd = ctx.quality?.plantDensity ?? 1.0;
     const list = _pd < 0.99 ? rawList.filter((_, _idx) => (((_idx * 2654435761) >>> 0) / 4294967296) < _pd) : rawList;
     if (!list.length) return;
     const m = instanced(geo.build(), mat, list, 'gc_' + k + i);
+    if (ctx.quality?.zeroLossOpt) freeAfterUpload(m.geometry);
     m.userData.pmGroundRest = true;   // GROUND V3 (parity): instances rest on the ground -> re-seated on the displaced PT surface
     const shoreKind = k === 'grass' || k === 'acorus';
     // r3: every tuft writes the AO / contact / SSR prepass (CONTRACT 11.2); r3b: the litter too (every foliage mesh)
-    prepMesh(ctx, m, { castShadow: false, pointShadow: false, reflect: shoreKind, prepass: true });
+    prepMesh(ctx, m, { castShadow: false, pointShadow: false, reflect: shoreKind && !ctx.quality?.pondReflLean, prepass: true });
     root.add(m); nInst += list.length;
+    if (!shoreKind) gcMeshes.push(m);
   });
+  if (ctx.quality?.zeroLossOpt && gcMeshes.length) {
+    const gcMaxY = ctx.quality.id === 'low' ? 7.5 : ctx.quality.id === 'medium' ? 9.0 : 11.5;
+    let gcVis = true;
+    ctx.onUpdate(() => {
+      const y = ctx.camera.position.y;
+      const lim = gcMaxY * (ctx.lodScale || 1);
+      if (gcVis && y > lim + 0.6) { gcVis = false; for (const m of gcMeshes) m.visible = false; }
+      else if (!gcVis && y < lim - 0.6) { gcVis = true; for (const m of gcMeshes) m.visible = true; }
+    });
+  }
   // r7 s3 GROUND step 5 (contact's litter piles at rock feet / tree roots / path edges): the litter templates, geometry built ON DEMAND
   // (nothing is built or drawn unless a module asks; the instanced groundcover material is shared read-only)
   if (ctx.registry) {
@@ -1353,11 +1367,22 @@ export async function buildGround(ctx, root, S) {
     ctx.registry.litterTpl = { kinds: Object.keys(ltG), variants: (k) => ltG[k]?.length || 0, geo: (k, i = 0) => (ltC[k + ':' + i] ||= ltG[k]?.[i]?.build() || null), material: mat };
   }
   // r7 s3 matint #12 diagnosis: ?mtnocarpet=1 (review only) builds no moss carpet mesh (shows the terrain under it, live + PT)
-  if (moss.g.count && ctx.params?.get('mtnocarpet') !== '1') {
+  const mossMaxY = ctx.quality?.mossMaxY ?? 999;
+  if (moss.g.count && ctx.params?.get('mtnocarpet') !== '1' && mossMaxY > 0) {
     const g = moss.g.build(); g.setAttribute('mossA', new THREE.Float32BufferAttribute(moss.a, 2));
+    if (ctx.quality?.zeroLossOpt) freeAfterUpload(g);
     const m = new THREE.Mesh(g, mossMat); m.name = 'mossCarpet'; m.userData.pmGroundDrape = true;   // GROUND V3 (parity): draped shell, re-seat per vertex
     prepMesh(ctx, m, { castShadow: false, pointShadow: false, reflect: false, prepass: true });
     root.add(m);
+    if (mossMaxY < 100) {
+      let mVis = true;
+      ctx.onUpdate(() => {
+        const lim = mossMaxY * (ctx.lodScale || 1);
+        const y = ctx.camera.position.y;
+        if (mVis && y > lim + 0.5) { mVis = false; m.visible = false; }
+        else if (!mVis && y < lim - 0.5) { mVis = true; m.visible = true; }
+      });
+    }
   }
   S.groundMat = mat;
   S.stats.groundcover = nInst;

@@ -807,7 +807,7 @@ function bananaLeaf(g, r, o) {
   // fix1 (verifier I10: "smooth pale tube"): a flattened, FIBROUS keel - 6-8 longitudinal ridges (geometry + darker
   // grooves / paler crests in the vertex colour, a few brownish fibre streaks), slightly squared bottom, yellower
   if (!dead) {
-    const base = g.count, KS = 24, rows = Math.ceil(nF / 2);
+    const base = g.count, KS = o.keelSegs ?? 24, rows = Math.ceil(nF / 2);
     const nR = 6 + Math.floor(r() * 3), rph = r() * 6.28;
     const fib = []; for (let k = 0; k <= KS; k++) fib.push(r() < 0.18 ? 0.8 + r() * 0.1 : 1);
     for (let ii = 0; ii <= rows; ii++) {
@@ -1210,6 +1210,12 @@ export async function buildBanana(ctx, root, S) {
   const g = new Geo(), g2 = new Geo();
   S.bakes.push({ name: 'banana', geo: g, mat, opts: {} });
   S.bakes.push({ name: 'bananaStem', geo: g2, mat: smat, opts: {} });
+  const bSeg = ctx.quality?.bananaSegs ?? 56;
+  const bScale = bSeg < 56 ? bSeg / 56 : 1;
+  const bLiveSegs = bScale < 1 ? Math.max(22, Math.round(84 * bScale)) : 84;
+  const bLiveCols = bScale < 1 ? Math.max(5, Math.round(12 * bScale)) : undefined;
+  const bUnrollCols = bScale < 1 ? Math.max(12, Math.round(28 * bScale)) : 28;
+  const bKeelSegs = bScale < 1 ? Math.max(8, Math.round(24 * bScale)) : 24;
   const specs = layout.SPECIMENS.filter((s) => s.sp === 'banana');
   S.extraBeads = S.extraBeads || [];   // water beads on the leaves -> built by aquatic.js with its bead material
   let leaves = 0, dead = 0, nRq = 0;
@@ -1287,12 +1293,12 @@ export async function buildBanana(ctx, root, S) {
         const info = bananaLeaf(g, rq, unroll ? {
           // steep (72-78 deg), a gentle arch whose tip droops back over the lower face, V fold up from the midrib; the
           // rolled half maps to the tile's -u half (its outer turn hides the r7 dry flecks there: flipU)
-          start: pend, dir0: bdir, len: len * 0.92, wid, cols: 28,
+          start: pend, dir0: bdir, len: len * 0.92, wid, segs: bLiveSegs, cols: bUnrollCols, keelSegs: bKeelSegs,
           bend: 0.45 + (bendR - lerp(1.35, 2.5, age)) * 0.5, roll: rollR * 0.3, spiral: (hash1(key + 5.3) - 0.5) * 0.5,
           rect: A.leaf[variant], variant, droop: droopR * 0.5, tears: { [-1]: [], [1]: [] }, unroll,
           fold: -0.4, flipU: unroll.side > 0, tint: tintR, beads: S.extraBeads, wfn: leafW,
         } : {
-          start: pend, dir0: d0, len, wid,
+          start: pend, dir0: d0, len, wid, segs: bLiveSegs, cols: bLiveCols, keelSegs: bKeelSegs,
           bend: bendR, roll: rollR,
           rect: A.leaf[variant], variant, droop: droopR, tears: lt,
           fold: foldR, flipU: flipR,
@@ -1338,13 +1344,13 @@ export async function buildBanana(ctx, root, S) {
           const dl = Math.min(0.9 + r() * 0.7, hTop - by - 0.1);
           // r6 (a5-detail#6): the dry blade hangs down the stem folded shut along its midrib (a skirt of folded
           // tongues), torn into a few long ribbons, crumpled; papery and translucent (stem material transmission)
-          const len2 = dl, n2 = 56;      // fix1: rows for the curled strips (was 26)
+          const len2 = dl, n2 = bSeg;      // fix1: rows for the curled strips (was 26)
           const rq = S.rand('bananaDead:' + (nRq++));
           const fr2 = deadFrames({ start: kink.clone().add(V(Math.cos(a) * 0.03, -0.08, Math.sin(a) * 0.03)), dir0: V(Math.cos(a) * 0.25, -1, Math.sin(a) * 0.25),
             len: len2, stem: V(st.x, 0, st.z), stemR: st.rad * 1.12, foldSign: r() < 0.5 ? -1 : 1, twist: (r() - 0.5) * 2.6 }, r, n2);
           // fix1 (verifier I10): shredded along its whole length into 5-8 ribbons per side that curl and hang limp
           bananaLeaf(g2, rq, {
-            frames: fr2, segs: n2, dead: true, len: len2, wid: 0.22 + rq() * 0.12, rect: dm, variant: 3,
+            frames: fr2, segs: n2, cols: bLiveCols, dead: true, len: len2, wid: 0.22 + rq() * 0.12, rect: dm, variant: 3,
             fold0: 1.2 + rq() * 0.25, droop: 0, tears: { [-1]: deadTears(rq, 5 + Math.floor(rq() * 4)), [1]: deadTears(rq, 5 + Math.floor(rq() * 4)) },
             crumple: 0.022 + rq() * 0.014, hang: 0.14, ragged: 0.6, flipU: rq() < 0.5,
             tint: [0.92 + rq() * 0.1, 0.9 + rq() * 0.08, 0.86 + rq() * 0.06], wfn: (p) => 0.05 + 0.1 * smoothstep(0, 1.2, s0.y - p.y),

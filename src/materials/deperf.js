@@ -210,7 +210,7 @@ export const GRIME = /* glsl */`
   // (g) leaf litter, collected by the wind against walls / risers / kerbs (height map) + sparse random leaves
   // (separate define MLIB_LITTER: only ground / paving / deck materials carry this code -> compile time)
 #ifdef MLIB_LITTER
-  if ( mlGrime2.y > 0.0 && gUp > 0.01 && occOk > 0.5 ) {
+  if ( mlGrime2.y > 0.0 && gUp > 0.01 && occOk > 0.5 && !( mlLodDist > 0.5 && length( vViewPosition ) > mlLodDist * 0.9 ) ) {
     float nearO = 0.0;
     for ( int k = 0; k < 8; k ++ ) {
       float a = float( k ) * 0.7854 + 0.3;

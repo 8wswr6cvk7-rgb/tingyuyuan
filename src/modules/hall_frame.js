@@ -13,7 +13,7 @@ import { buildDetails, nailGeo } from './hall_frame/details.js';
 import { panGeo, coverGeo, flatGeo, dishuiGeo, huabianGeo, layRoofTiles, layRidge, layCoping, leafGeo, scatterLeaves } from './hall_frame/tiles.js';
 import { hfMaterial, hfInstanced, KIND, chestnutLacquer } from './hall_frame/hfmat.js';
 import { wangzhuanTextures, zhuanxiTextures, clayTextures, ironTextures, plaqueTextures } from './hall_frame/tex.js';
-import { loadGeoPack } from '../core/baked.js';
+import { loadGeoPack, freeAfterUpload } from '../core/baked.js';
 
 export const meta = { name: 'hall_frame', label: '大木构架', order: 30 };
 
@@ -33,7 +33,7 @@ export async function build(ctx, root) {
   const hfGeo = ctx.params?.get('nobake') === '1' ? null : await loadGeoPack('./baked/geo/hall_frame.bin.gz');
   if (hfGeo) {
     const tH0 = performance.now();
-    const aniso = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy?.() || 4);
+    const aniso = Math.min(ctx.quality?.aniso ?? 8, ctx.renderer.capabilities.getMaxAnisotropy?.() || 4);
     const rep = (t, u, v = u) => { for (const k of ['map', 'normalMap', 'roughnessMap']) t[k].repeat.set(1 / u, 1 / v); return t; };
     const tWz = wangzhuanTextures(aniso); rep(tWz, tWz.repeatU, tWz.repeatV);
     const tZx = zhuanxiTextures(aniso); rep(tZx, tZx.repeat);
@@ -80,23 +80,81 @@ export async function build(ctx, root) {
     root.add(group);
     for (const item of (hfGeo.meta.merged || [])) {
       const g = hfGeo.geos[item.name]; if (!g) continue;
+      if (ctx.quality?.zeroLossOpt) freeAfterUpload(g);
       const m = new THREE.Mesh(g, libFor(item.rawKey)); m.name = item.name; group.add(m);
       if (item.interior) ctx.markInterior(m);
       if (item.noCastShadow) ctx.tag(m, { noCastShadow: true });
     }
+    const tileMeshes = [];
     for (const item of (hfGeo.meta.instanced || [])) {
       const g = hfGeo.geos[item.key]; if (!g) continue;
       const aTile = hfGeo.blobs[item.key + '_tile'];
       if (aTile) g.setAttribute('aTile', new THREE.InstancedBufferAttribute(aTile, 4));
+      if (ctx.quality?.zeroLossOpt) freeAfterUpload(g);
       const im = new THREE.InstancedMesh(g, famMatFor(item.matKey), item.count);
       const matsArr = hfGeo.blobs[item.key + '_mat'];
       if (matsArr) { im.instanceMatrix.array.set(matsArr); im.instanceMatrix.needsUpdate = true; }
       const colArr = hfGeo.blobs[item.key + '_col'];
       if (colArr) { im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(colArr), 3); }
       im.name = item.name; group.add(im);
+      const isRoofTile = item.name.startsWith('hall_tile_');
+      if (isRoofTile) tileMeshes.push(im);
       if (item.interior) ctx.markInterior(im);
-      if (item.noCastShadow || (ctx.quality?.trueLeaves === false && item.name.startsWith('hall_tile_'))) ctx.tag(im, { noCastShadow: true, ...(ctx.quality?.trueLeaves === false && item.name.startsWith('hall_tile_') ? { noReflect: true } : {}) });
+      const noCast = item.noCastShadow || (ctx.quality?.trueLeaves === false && isRoofTile);
+      const noRefl = !!ctx.quality?.pondReflLean && isRoofTile;
+      if (noCast || noRefl) ctx.tag(im, { ...(noCast ? { noCastShadow: true } : {}), ...(noRefl ? { noReflect: true } : {}) });
       if (item.noPointShadow) ctx.tag(im, { noPointShadow: true });
+    }
+    if (ctx.quality?.roofLodDist > 0 && tileMeshes.length) {
+      // Lightweight curved double-slope Suzhou tile fallback roof (~320 tris) swapped in beyond roofLodDist
+      const nx = 16, nz = 10, xMax = S.GW.hoodInner, zMax = S.TILE_END + 0.14;
+      const pos = [], uvs = [], idx = [];
+      for (const side of [-1, 1]) {
+        const base = pos.length / 3;
+        for (let iz = 0; iz <= nz; iz++) {
+          const az = (iz / nz) * zMax, z = side * az;
+          for (let ix = 0; ix <= nx; ix++) {
+            const x = -xMax + (2 * xMax * ix) / nx;
+            const y = S.G(az) + 0.06 - S.sag(x, z);
+            pos.push(x, y, z);
+            uvs.push(x, az);
+          }
+        }
+        for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
+          const a = base + iz * (nx + 1) + ix, b = a + 1, c = a + nx + 1, d = c + 1;
+          if (side > 0) idx.push(a, c, b, b, c, d);
+          else idx.push(a, b, c, b, d, c);
+        }
+      }
+      const fg = new THREE.BufferGeometry();
+      fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      fg.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      fg.setIndex(idx);
+      fg.computeVertexNormals();
+      freeAfterUpload(fg);
+      const farMat = mats.clone('roof_tile');
+      farMat.name = 'hall_roof_far_mat';
+      const farRoof = new THREE.Mesh(fg, farMat);
+      farRoof.name = 'hall_roof_far';
+      farRoof.visible = false;
+      ctx.tag(farRoof, { noCastShadow: true, noPointShadow: true });
+      group.add(farRoof);
+      const rcx = H.center[0], rcy = H.floorY + 4.5, rcz = H.center[1];
+      let tilesVis = true;
+      ctx.onUpdate(() => {
+        const p = ctx.camera.position;
+        const d = Math.hypot(p.x - rcx, p.y - rcy, p.z - rcz);
+        const lim = ctx.quality.roofLodDist * (ctx.lodScale || 1) + 6.0;
+        if (tilesVis && d > lim + 1.0) {
+          tilesVis = false;
+          for (const m of tileMeshes) m.visible = false;
+          farRoof.visible = true;
+        } else if (!tilesVis && d < lim - 1.0) {
+          tilesVis = true;
+          for (const m of tileMeshes) m.visible = true;
+          farRoof.visible = false;
+        }
+      });
     }
     for (const e of (hfGeo.meta.eaves || [])) ctx.addEaveLine(e.pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])), e.opts);
     for (const c of (hfGeo.meta.cylinders || [])) ctx.collision.addCylinder(c[0], c[1], c[2], c[3], c[4]);

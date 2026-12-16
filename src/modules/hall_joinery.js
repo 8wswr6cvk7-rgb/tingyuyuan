@@ -324,17 +324,40 @@ export async function build(ctx, root) {
   // from the openings toward the 屏门 and the back walls. The front doorway also carries a faint cool
   // moonlight at night (counterpoint to the warm lamps).
   const portal = (o) => ctx.lights.addDaylightPortal(o);
+  const maxP = ctx.quality?.maxPortals ?? 99;
+  let dayFill = null;
   // (portals only matter with fx=none / gi off: fx gi removes them and carries the light itself. r3: front 5.2 -> 3.6)
-  portal({ position: W(0, 1.80, 2.69), normal: [0, 0, -1], width: 1.28, height: 3.4, intensity: 3.6, nightIntensity: 0.55, color: 0xdde6ee });   // open 长窗 pair + transom
-  portal({ position: W(-1.40, 2.28, 2.70), normal: [0, 0, -1], width: 1.25, height: 2.5, intensity: 1.1 });   // closed 长窗 + 横风窗 (paper)
-  portal({ position: W(1.40, 2.28, 2.70), normal: [0, 0, -1], width: 1.25, height: 2.5, intensity: 1.1 });
-  portal({ position: W(4.06, 2.08, 2.66), normal: [0, 0, -1], width: 3.1, height: 2.95, intensity: 2.0 });     // study 半窗 + transoms
-  portal({ position: W(-4.06, 2.08, 2.66), normal: [0, 0, -1], width: 3.1, height: 2.95, intensity: 1.6 });    // bedroom
-  portal({ position: W(4.05, 1.66, -4.10), normal: [0, 0, 1], width: 1.36, height: 1.3, intensity: 2.2 });     // study rear 和合窗 (one sash open)
-  portal({ position: W(-4.05, 1.66, -4.10), normal: [0, 0, 1], width: 1.36, height: 1.3, intensity: 1.2 });    // bedroom rear window
-  portal({ position: W(0, 1.15, -3.97), normal: [0, 0, 1], width: 0.95, height: 2.15, intensity: 3.0, nightIntensity: 0.25, color: 0xdde6ee });   // rear door
-  portal({ position: W(5.80, 1.25, 3.5), normal: [-1, 0, 0], width: 0.95, height: 2.3, intensity: 2.2 });       // gable porch doors light the porch
-  portal({ position: W(-5.80, 1.25, 3.5), normal: [1, 0, 0], width: 0.95, height: 2.3, intensity: 2.2 });
+  if (maxP >= 10) {
+    portal({ position: W(0, 1.80, 2.69), normal: [0, 0, -1], width: 1.28, height: 3.4, intensity: 3.6, nightIntensity: 0.55, color: 0xdde6ee });   // open 长窗 pair + transom
+    portal({ position: W(-1.40, 2.28, 2.70), normal: [0, 0, -1], width: 1.25, height: 2.5, intensity: 1.1 });   // closed 长窗 + 横风窗 (paper)
+    portal({ position: W(1.40, 2.28, 2.70), normal: [0, 0, -1], width: 1.25, height: 2.5, intensity: 1.1 });
+    portal({ position: W(4.06, 2.08, 2.66), normal: [0, 0, -1], width: 3.1, height: 2.95, intensity: 2.0 });     // study 半窗 + transoms
+    portal({ position: W(-4.06, 2.08, 2.66), normal: [0, 0, -1], width: 3.1, height: 2.95, intensity: 1.6 });    // bedroom
+    portal({ position: W(4.05, 1.66, -4.10), normal: [0, 0, 1], width: 1.36, height: 1.3, intensity: 2.2 });     // study rear 和合窗 (one sash open)
+    portal({ position: W(-4.05, 1.66, -4.10), normal: [0, 0, 1], width: 1.36, height: 1.3, intensity: 1.2 });    // bedroom rear window
+    portal({ position: W(0, 1.15, -3.97), normal: [0, 0, 1], width: 0.95, height: 2.15, intensity: 3.0, nightIntensity: 0.25, color: 0xdde6ee });   // rear door
+    portal({ position: W(5.80, 1.25, 3.5), normal: [-1, 0, 0], width: 0.95, height: 2.3, intensity: 2.2 });       // gable porch doors light the porch
+    portal({ position: W(-5.80, 1.25, 3.5), normal: [1, 0, 0], width: 0.95, height: 2.3, intensity: 2.2 });
+  } else if (maxP >= 6) {
+    // high tier: 6 consolidated portals covering every opening (saves 4 LTC RectAreaLight evals per pixel)
+    portal({ position: W(0, 1.95, 2.69), normal: [0, 0, -1], width: 3.6, height: 3.2, intensity: 4.5, nightIntensity: 0.55, color: 0xdde6ee });
+    portal({ position: W(4.06, 2.08, 2.66), normal: [0, 0, -1], width: 3.1, height: 2.95, intensity: 2.1 });
+    portal({ position: W(-4.06, 2.08, 2.66), normal: [0, 0, -1], width: 3.1, height: 2.95, intensity: 1.7 });
+    portal({ position: W(4.05, 1.66, -4.10), normal: [0, 0, 1], width: 1.36, height: 1.3, intensity: 2.2 });
+    portal({ position: W(-4.05, 1.66, -4.10), normal: [0, 0, 1], width: 1.36, height: 1.3, intensity: 1.2 });
+    portal({ position: W(0, 1.15, -3.97), normal: [0, 0, 1], width: 0.95, height: 2.15, intensity: 3.0, nightIntensity: 0.25, color: 0xdde6ee });
+  } else if (maxP >= 3) {
+    // medium tier: 3 consolidated bay portals (saves 7 LTC RectAreaLight evals per pixel across the whole garden)
+    portal({ position: W(0, 1.95, 2.69), normal: [0, 0, -1], width: 3.6, height: 3.2, intensity: 4.6, nightIntensity: 0.55, color: 0xdde6ee });
+    portal({ position: W(4.06, 2.08, 2.66), normal: [0, 0, -1], width: 3.1, height: 2.95, intensity: 2.6 });
+    portal({ position: W(-4.06, 2.08, 2.66), normal: [0, 0, -1], width: 3.1, height: 2.95, intensity: 2.1 });
+  } else {
+    // low tier: 0 RectAreaLights (eliminates LTC shader cost entirely), replaced with 1 soft interior daylight fill PointLight
+    dayFill = new THREE.PointLight(0xdde6ee, 0, 11, 1.5);
+    dayFill.position.set(...W(0, 2.9, 0.4));
+    dayFill.name = 'hall-daylight-fill';
+    ctx.scene.add(dayFill);
+  }
 
   // ------------------------------------------------------------------ collision
   const colRoot = new THREE.Group();
@@ -350,6 +373,9 @@ export async function build(ctx, root) {
 
   // ------------------------------------------------------------------ runtime
   let bake = null, bakeT = 0;
+  ctx.registry.hjGlowDone = false;
+  const intLod = ctx.quality?.interiorLodDist || 0;
+  let intJoinVis = true;
   const pIn = meshes.paperIn;
   const cDay = new THREE.Color(0xfff3e2), cMoon = new THREE.Color(0.55, 0.66, 1.0), cTmp = new THREE.Color();
   const nightFrom = (env) => THREE.MathUtils.smoothstep(env.lamps, 0.05, 0.6);
@@ -375,12 +401,26 @@ export async function build(ctx, root) {
           if (r.done) {
             root.userData.hjGlow = { ...r.value, frameMs: Math.round(bakeT + performance.now() - t0) };
             if (ctx.params?.has('hjglow')) console.error('[hj] glow bake (debug ?hjglow)', JSON.stringify(root.userData.hjGlow));   // error channel: the shot tool keeps only the first 30 logs
-            bake = false; break;
+            bake = false; ctx.registry.hjGlowDone = true; break;
           }
         }
-      } catch (e) { console.error('[hall_joinery] glow bake failed', e); bake = false; }
+      } catch (e) { console.error('[hall_joinery] glow bake failed', e); bake = false; ctx.registry.hjGlowDone = true; }
       bakeT += performance.now() - t0;
+    } else if (intLod > 0) {
+      const p = ctx.camera.position;
+      const d = Math.hypot(p.x - H.center[0], p.y - (H.floorY + 1.8), p.z - H.center[1]);
+      const lim = Math.max(12.5, intLod * (ctx.lodScale || 1));
+      if (intJoinVis && d > lim + 0.75) {
+        intJoinVis = false;
+        if (meshes.panI) meshes.panI.visible = false;
+        if (meshes.latI) meshes.latI.visible = false;
+      } else if (!intJoinVis && d < lim - 0.75) {
+        intJoinVis = true;
+        if (meshes.panI) meshes.panI.visible = true;
+        if (meshes.latI) meshes.latI.visible = true;
+      }
     }
+    if (dayFill) dayFill.intensity = 3.8 * env.day + 0.35 * env.night;
     const fl = 1 + 0.035 * noise.noise2(t * 6.3, 3.1) + 0.015 * noise.noise2(t * 17.0, 7.7);
     const lampsOn = nightFrom(env);
     UP.night.value = PAPER_NIGHT * dbgPaper * lampsOn * fl;

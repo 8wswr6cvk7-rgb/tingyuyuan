@@ -8,7 +8,7 @@ import { buildRuns } from './walls/runs.js';
 import { buildOpenings } from './walls/openings.js';
 import { buildPavilion } from './walls/pavilion.js';
 import { buildBorrowed } from './walls/borrowed.js';
-import { loadGeoPack } from '../core/baked.js';
+import { loadGeoPack, freeAfterUpload } from '../core/baked.js';
 import { buildLantern, buildBracket, buildStoneLantern } from './walls/lantern.js';
 
 /** Ridge-top height functions (world). */
@@ -179,12 +179,14 @@ export async function build(ctx, root) {
     for (const item of (wGeo.meta.main || [])) {
       const g = wGeo.geos[item.name]; const mt = matMap[item.key];
       if (!g || !mt) continue;
+      if (ctx.quality?.zeroLossOpt) freeAfterUpload(g);
       const m = new THREE.Mesh(g, mt); m.name = item.name; root.add(m);
-      if (item.key === 'tileV') ctx.tag(m, { noCastShadow: true });
+      if (item.key === 'tileV') ctx.tag(m, { noCastShadow: true, ...(ctx.quality?.pondReflLean ? { noReflect: true } : {}) });
     }
     for (const item of (wGeo.meta.borrowed || [])) {
       const g = wGeo.geos[item.name]; const mt = matMap[item.mkey];
       if (!g || !mt) continue;
+      if (ctx.quality?.zeroLossOpt) freeAfterUpload(g);
       const m = new THREE.Mesh(g, mt); m.name = item.name; m.matrixAutoUpdate = false; m.updateMatrix();
       root.add(m);
       ctx.tag(m, { noCastShadow: true, noPointShadow: true, noRainOcc: true, noAO: true, ...(item.isPagoda ? {} : { noReflect: true }) });

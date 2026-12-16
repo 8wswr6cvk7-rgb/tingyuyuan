@@ -15,6 +15,7 @@ import { buildVines } from './plants/vines.js';
 // r7 s3 contact (M5 p1, ?ctpocket, DEFAULT OFF): 麦冬 / 吉祥草 tufts rooted in the soil pockets between stacked stones
 import { POCKET_ON } from './contact/pockets.js';
 import { buildPocketTufts } from './contact/pocketplants.js';
+import { freeAfterUpload } from '../core/baked.js';
 
 export const meta = { name: 'plants', label: '花木竹石', order: 40, phase: 'late' };
 
@@ -132,15 +133,17 @@ export async function build(ctx, root) {
   {
     const L = PL_LOD.plLod.value, prm = ctx.params;
     if (prm.get('plThin') === '0') L.w = 0;
-    if (ctx.quality?.id === 'low') { L.y = 14; L.z = 0.2; } else if (ctx.quality?.id === 'med') { L.y = 10; L.z = 0.25; }
+    if (ctx.quality?.id === 'low') { L.y = 14; L.z = 0.2; } else if (ctx.quality?.id === 'medium') { L.y = 10; L.z = 0.25; }
     if (prm.has('plP0') && Number.isFinite(+prm.get('plP0'))) L.y = +prm.get('plP0');
     if (prm.has('plFmin') && Number.isFinite(+prm.get('plFmin'))) L.z = +prm.get('plFmin');
+    const baseP0 = L.y;
     const db = new THREE.Vector2();
     const upd = () => {
       const cam = ctx.camera; PL_LOD.plCam.value.copy(cam.position);
       ctx.renderer.getDrawingBufferSize(db);
       const p5 = cam.projectionMatrix.elements[5];
       if (p5 > 0 && db.y > 0) L.x = 2 / (p5 * db.y);
+      if (ctx.quality?.zeroLossOpt) L.y = baseP0 / Math.max(0.6, ctx.lodScale || 1);
     };
     upd(); ctx.onUpdate(upd);
     if (ctx.registry) ctx.registry.plantsLod = PL_LOD;   // in-page A/B (probe: plLod.value.w = 0)
@@ -165,7 +168,10 @@ export async function build(ctx, root) {
   for (const b of S.bakes) {
     if (!b.geo.count) continue;
     const m = new THREE.Mesh(b.geo.build(), b.mat); m.name = b.name;
-    prepMesh(ctx, m, b.opts || {}); root.add(m);
+    const leanNoRefl = !!ctx.quality?.pondReflLean && !/bamboo|lotus/i.test(b.name || '');
+    prepMesh(ctx, m, leanNoRefl ? { ...(b.opts || {}), reflect: false } : (b.opts || {}));
+    if (ctx.quality?.zeroLossOpt) freeAfterUpload(m.geometry);
+    root.add(m);
     if (b.onMesh) b.onMesh(m);     // r6: e.g. the lotus day / night flower heads (visibility switched by env.day)
     if (++bk % 3 === 0) await yld();
   }

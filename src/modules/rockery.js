@@ -208,8 +208,9 @@ export async function build(ctx, root) {
     for (const im of [hi, lo]) { im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; im.computeBoundingBox(); im.computeBoundingSphere(); }
     lo.count = 0; lo.visible = false;
     const small = L.cls === 'small';
-    tagRock(hi, small ? { noCastShadow: true } : {});
-    tagRock(lo, small ? { noCastShadow: true, noPointShadow: true } : { noPointShadow: true });
+    const noReflSmall = small && !!ctx.quality?.pondReflLean;
+    tagRock(hi, small ? { noCastShadow: true, ...(noReflSmall ? { noReflect: true } : {}) } : {});
+    tagRock(lo, small ? { noCastShadow: true, noPointShadow: true, ...(noReflSmall ? { noReflect: true } : {}) } : { noPointShadow: true });
     rocksGroup.add(hi, lo);
     instTris += (geo[id].index.count / 3) * n; instTrisLo += (geoLo[id].index.count / 3) * n;
     lodSets.push({ hi, lo, n, M, C, cen, rad, near: new Uint8Array(n).fill(1), sig: -1, szH, szL });
@@ -311,15 +312,18 @@ export async function build(ctx, root) {
 
   // ------------------------------------------------------------------ LOD switching (camera distance, hysteresis)
   const camP = new THREE.Vector3(), last = new THREE.Vector3(1e9, 1e9, 1e9), tmpM = new THREE.Matrix4(), tmpC = new THREE.Color();
+  let lastScale = 1.0;
   const updateLOD = () => {
     ctx.camera.getWorldPosition(camP);
-    if (camP.distanceToSquared(last) < 0.09) return;
-    last.copy(camP);
+    const lScale = ctx.quality?.zeroLossOpt ? (ctx.lodScale || 1) : 1;
+    if (camP.distanceToSquared(last) < 0.09 && Math.abs(lScale - lastScale) < 0.04) return;
+    last.copy(camP); lastScale = lScale;
+    const baseNear = (ctx.quality?.rockLodNear ?? LOD_NEAR) * lScale;
     for (const S of lodSets) {
       let nh = 0, nl = 0, sig = 0;
       for (let k = 0; k < S.n; k++) {
         const d = Math.hypot(S.cen[k * 3] - camP.x, S.cen[k * 3 + 1] - camP.y, S.cen[k * 3 + 2] - camP.z) - S.rad[k];
-        const ln = ctx.quality?.rockLodNear ?? LOD_NEAR; if (S.near[k] && d > ln + LOD_HYST) S.near[k] = 0; else if (!S.near[k] && d < ln - LOD_HYST) S.near[k] = 1;
+        if (S.near[k] && d > baseNear + LOD_HYST) S.near[k] = 0; else if (!S.near[k] && d < baseNear - LOD_HYST) S.near[k] = 1;
         if (S.near[k]) sig = (Math.imul(sig, 31) + k + 1) | 0;
       }
       if (sig === S.sig) continue;
@@ -337,7 +341,7 @@ export async function build(ctx, root) {
       for (const im of [S.hi, S.lo]) { im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; }
     }
     for (const Mm of lodMasses) {
-      const d = Mm.box.distanceToPoint(camP), lim = Math.min(Mm.far ?? LOD_NEAR, ctx.quality?.rockLodNear ?? LOD_NEAR);
+      const d = Mm.box.distanceToPoint(camP), lim = Math.min(Mm.far ?? LOD_NEAR, baseNear);
       if (Mm.near && d > lim + LOD_HYST) Mm.near = false; else if (!Mm.near && d < lim - LOD_HYST) Mm.near = true;
       Mm.hi.visible = Mm.near; Mm.lo.visible = !Mm.near;
     }

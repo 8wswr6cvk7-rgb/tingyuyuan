@@ -20,7 +20,7 @@ import { planBackground, growBackgroundTree } from './trees/background.js';
 import { FoliageGrid } from './trees/crown_ao.js';
 import { windShadows } from '../core/wind.js';
 import { distToPolyline, pointInPolygon } from '../core/util.js';
-import { loadGeoPack } from '../core/baked.js';
+import { loadGeoPack, freeAfterUpload } from '../core/baked.js';
 
 export const meta = { name: 'trees', label: '嘉木', order: 40 };
 
@@ -154,6 +154,7 @@ export async function build(ctx, root) {
         // Guard against pre-baked windBr=(0,0,0,0) from upstream stem._br NaN sanitization
         const _wb = g.getAttribute('windBr');
         if (_wb) { const _wa = _wb.array; for (let _k = 3; _k < _wa.length; _k += 4) if (_wa[_k] === 0) _wa[_k] = -1; }
+        if (ctx.quality?.zeroLossOpt) freeAfterUpload(g);
         nTris += (g.index ? g.index.count : g.attributes.position.count) / 3;
         if (mName === 'bark_background') {
           const bm = makeBarkMaterial(ctx, barkTex.fine, { name: 'background', amp: 0.05, freq: 0.5 });

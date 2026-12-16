@@ -258,7 +258,20 @@ export async function build(ctx, root) {
   const gRooms = new THREE.Group(); gRooms.name = 'rooms'; space.add(gRooms);
   if (_rd !== 'full') B.proxies = {};
   const meshes = await B.build(gRooms, Y);
-  if (_rd !== 'full') { for (const m of meshes) { ctx.tag(m, { noCastShadow: true, noPointShadow: true, noReflect: true }); } ctx.onUpdate(() => { const p = ctx.camera.position; const dx = p.x - H.center[0], dz = p.z - H.center[1]; space.visible = (dx * dx + dz * dz) < 256; }); }
+  if (_rd !== 'full') { for (const m of meshes) { ctx.tag(m, { noCastShadow: true, noPointShadow: true, noReflect: true }); } }
+  else if (ctx.quality?.pondReflLean) { for (const m of meshes) { ctx.tag(m, { noReflect: true }); } }
+  const intLod = ctx.quality?.interiorLodDist || (_rd !== 'full' ? 16 : 0);
+  if (intLod > 0) {
+    let roomVis = true;
+    ctx.onUpdate(() => {
+      if (ctx.registry.hjGlowDone === false) return;
+      const p = ctx.camera.position;
+      const d = Math.hypot(p.x - H.center[0], p.y - (H.floorY + 1.8), p.z - H.center[1]);
+      const lim = Math.max(12.5, intLod * (ctx.lodScale || 1));
+      if (roomVis && d > lim + 0.75) { roomVis = false; space.visible = false; }
+      else if (!roomVis && d < lim - 0.75) { roomVis = true; space.visible = true; }
+    });
+  }
   const hide = ctx.params.get('irhide');   // debug: comma list of material-name substrings to hide
   if (hide) for (const m of meshes) if (hide.split(',').some((h) => m.name.includes(h))) m.visible = false;
 

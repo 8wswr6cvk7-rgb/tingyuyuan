@@ -54,6 +54,7 @@ uniform float mlTime;
 uniform float mlWetness;
 uniform float mlRain;
 uniform float mlWetGlobal;
+uniform float mlLodDist;
 // hash without sine (D. Hoskins) + smooth value noise: replaces a noise texture so the patch costs no sampler unit
 float mlH( vec2 p ) { vec3 p3 = fract( vec3( p.xyx ) * 0.1031 ); p3 += dot( p3, p3.yzx + 33.33 ); return fract( ( p3.x + p3.y ) * p3.z ); }
 float mlVN( vec2 p ) {
@@ -106,14 +107,17 @@ float mlRainExpBL( vec3 wp, float soft ) {
   vec4 e = 1.0 - smoothstep( vec4( 0.05 ), vec4( 0.05 + soft ), h - wp.y );
   return mix( mix( e.x, e.y, f.x ), mix( e.z, e.w, f.x ), f.y );
 }
-float mlExposure( vec3 wp, vec3 n ) {
+float mlExposure( vec3 wp, vec3 n, float viewDist ) {
   vec3 p = wp + n * mix( 0.05, 0.4, 1.0 - abs( n.y ) );
+#ifdef MLIB_FAST_WET
+  return mlRainExpBL( p, 0.3 );
+#else
   float e = mlRainExpBL( p + vec3( 0.08, 0.0, 0.03 ), 0.3 ) + mlRainExpBL( p + vec3( - 0.03, 0.0, 0.08 ), 0.3 )
           + mlRainExpBL( p + vec3( - 0.08, 0.0, - 0.03 ), 0.3 ) + mlRainExpBL( p + vec3( 0.03, 0.0, - 0.08 ), 0.3 );
   e *= 0.25;
   // r3: drip-line splash band. A sheltered point within ~0.1-0.25 m of rained-on ground (the eave drip line, the
   // edge of a porch) catches splash-back and wind-blown drizzle: a soft wet band, not a hard dry/wet cut.
-  if ( e < 0.97 ) {
+  if ( e < 0.97 && ( mlLodDist < 0.5 || viewDist < mlLodDist ) ) {
     float r1 = max( max( mlRainExpBL( p + vec3( 0.12, 0.0, 0.0 ), 0.3 ), mlRainExpBL( p + vec3( - 0.12, 0.0, 0.0 ), 0.3 ) ),
                     max( mlRainExpBL( p + vec3( 0.0, 0.0, 0.12 ), 0.3 ), mlRainExpBL( p + vec3( 0.0, 0.0, - 0.12 ), 0.3 ) ) );
     float r2 = max( max( mlRainExpBL( p + vec3( 0.17, 0.0, 0.17 ), 0.3 ), mlRainExpBL( p + vec3( - 0.17, 0.0, 0.17 ), 0.3 ) ),
@@ -152,6 +156,7 @@ float mlExposure( vec3 wp, vec3 n ) {
     }
   }
   return e;
+#endif
 }
 vec3 mlH3( vec2 id, float s ) {
   return fract( sin( vec3( dot( id, vec2( 127.1, 311.7 ) ), dot( id, vec2( 269.5, 183.3 ) ), dot( id, vec2( 419.2, 371.9 ) ) ) + s ) * 43758.5453 );
@@ -402,8 +407,9 @@ normal = normalize( mix( normal, mlGN, mlRoofMoss * 0.5 ) );
 
 const WET = /* glsl */`
 {
+  float mlVDist = length( vViewPosition );
   // r6: no occlusion taps at all while the garden is dry (uniform branch)
-  float expo = mlWet.x >= 0.0 ? mlWet.x : ( mlWetness * mlWetGlobal < 0.002 ? 0.0 : mlExposure( mlWP, mlWN ) );
+  float expo = mlWet.x >= 0.0 ? mlWet.x : ( mlWetness * mlWetGlobal < 0.002 ? 0.0 : mlExposure( mlWP, mlWN, mlVDist ) );
   float vertF = 1.0 - smoothstep( 0.35, 0.85, mlWN.y );
   // drizzle falls near-vertically: sides get wet from run-off and splash, less than tops
   float splash = 1.0 - smoothstep( 0.05, 0.7, mlWP.y - mlGroundY );
@@ -484,7 +490,7 @@ const WET = /* glsl */`
       normal = normalize( normal + mat3( viewMatrix ) * vec3( - rg.x, 0.0, - rg.y ) );
     }
     // thin water-film runnels on vertical faces (subtle, slowly sliding)
-    if ( vertF > 0.4 ) {
+    if ( vertF > 0.4 && !( mlLodDist > 0.5 && mlVDist > mlLodDist ) ) {
       vec2 tg = normalize( vec2( - mlWN.z, mlWN.x ) + vec2( 1e-4, 0.0 ) );
       float hc = dot( mlWP.xz, tg );
       float r1 = mlN( vec2( hc * 3.1, mlWP.y * 0.09 + mlTime * 0.01 ), 64.0 );
@@ -511,7 +517,7 @@ const WET = /* glsl */`
       diffuseColor.rgb *= mix( 1.0, 0.9, halo * por );
       roughnessFactor = mix( roughnessFactor, min( roughnessFactor, 0.2 ), halo * 0.5 );
       if ( pud > 0.001 ) {
-        vec2 rg = mlRipples( mlWP.xz, mlTime, 0.08 + 0.92 * mlRain ) * 0.14;
+        vec2 rg = ( mlLodDist > 0.5 && mlVDist > mlLodDist ) ? vec2( 0.0 ) : mlRipples( mlWP.xz, mlTime, 0.08 + 0.92 * mlRain ) * 0.14;
         vec3 pW = normalize( vec3( - rg.x, 1.0, - rg.y ) );
         normal = normalize( mix( normal, normalize( mat3( viewMatrix ) * pW ), pud ) );
         roughnessFactor = mix( roughnessFactor, 0.03 + 0.03 * mlRain, pud );
@@ -679,9 +685,9 @@ export function makePatch(cfg, env, shared) {
   if (cfg.edge) Object.assign(r3, edgeParams(cfg.edge));
   if (cfg.grime) Object.assign(r3, grimeParams(cfg.grime));
   for (const k of Object.keys(r3)) U[k] = { value: r3[k] };
-  const key = cfgKey(cfg);
+  const key = cfgKey(cfg) + (shared.fastWet ? 'f' : '');
   const defs = (shared.debug ? `#define MLIB_DEBUG ${shared.debug}
-` : '') + [cfg.skyVis && 'MLIB_SKYVIS', cfg.wet && 'MLIB_WET', cfg.wet?.puddles && 'MLIB_PUDDLES', cfg.tri && 'MLIB_TRI',
+` : '') + [shared.fastWet && 'MLIB_FAST_WET', cfg.skyVis && 'MLIB_SKYVIS', cfg.wet && 'MLIB_WET', cfg.wet?.puddles && 'MLIB_PUDDLES', cfg.tri && 'MLIB_TRI',
     cfg.heightTex && 'MLIB_HEIGHT', cfg.roof && 'MLIB_ROOF', cfg.roof && cfg.roofPot && 'MLIB_ROOFPOT',
     cfg.detail && 'MLIB_DETAIL', cfg.wear && 'MLIB_WEAR', cfg.aging && 'MLIB_AGING', cfg.sss && ('MLIB_SSS ' + (cfg.sss.mode === 'volume' ? 2 : 1)),
     cfg.edge && 'MLIB_EDGE', cfg.grime && 'MLIB_GRIME', grimeHasLitter(cfg.grime) && 'MLIB_LITTER', cfg.ormAO && !cfg.tri && 'MLIB_ORM']
@@ -694,6 +700,7 @@ export function makePatch(cfg, env, shared) {
       mlTime: env.uTime, mlWetness: env.uWetness, mlRain: env.uRain,
       uRainOccMap: env.uRainOccMap, uRainOccBounds: env.uRainOccBounds, uRainOccValid: env.uRainOccValid,
       mlWetGlobal: shared.wetGlobal,
+      mlLodDist: shared.lodDist || { value: 0 },
       // per-material values (uniform objects per material, so clones / interior variants can differ)
       mlGroundY: { value: ud.groundY ?? 0 },
       mlWaterY: { value: shared.waterY ?? -0.55 },

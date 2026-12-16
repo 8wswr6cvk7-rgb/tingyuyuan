@@ -95,7 +95,7 @@ export function createCatalog(ctx) {
 export function createPlanarReflector(ctx, catalog, {
   planeY, scale = 0.5, samples = 4, name = 'reflection', fogScale = 0.75,
   belowMargin = 0.05, interiorMinR = 2.0, minPixels = 3, dynamicMaxR = 4.0,
-  instMaxR = 0.3, interiorSkipRoots = [], outside = null,
+  instMaxR = 0.3, interiorSkipRoots = [], outside = null, lean = false,
 } = {}) {
   const { renderer, scene } = ctx;
   const size = new THREE.Vector2();
@@ -129,6 +129,11 @@ export function createPlanarReflector(ctx, catalog, {
     for (const e of catalog.entries) {
       if (e.maxY < planeY + belowMargin) { hide.add(e.o); continue; }
       if (e.interior && ((e.r < interiorMinR && !e.glow) || interiorSkipRoots.includes(e.root))) { hide.add(e.o); continue; }
+      if (lean) {
+        const nm = e.o.name || '';
+        if (nm.startsWith('hall_tile_') || nm.startsWith('tiles-')) { hide.add(e.o); continue; }
+        if (e.root === 'plants' && !/bamboo|lotus/i.test(nm)) { hide.add(e.o); continue; }
+      }
       if (e.instR > 0 && e.instR < instMaxR) { hide.add(e.o); continue; }     // scattered small instances
       if (outside && e.maxY < outside.maxY && (e.maxX < outside.minX || e.minX > outside.maxX || e.maxZ < outside.minZ || e.minZ > outside.maxZ)) { hide.add(e.o); continue; }
       if (e.r < dynamicMaxR && !e.glow) dyn.push(e);
